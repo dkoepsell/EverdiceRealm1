@@ -496,6 +496,7 @@ export interface IStorage {
   getSpellsBySchool(school: string): Promise<Spell[]>;
   createSpell(spell: InsertSpell): Promise<Spell>;
   seedSpells(spellsData: InsertSpell[]): Promise<number>;
+  retireSpells(names: string[]): Promise<void>;
   
   // Character Spell operations
   getCharacterSpells(characterId: number): Promise<(CharacterSpell & { spell: Spell })[]>;
@@ -4810,6 +4811,12 @@ export class DatabaseStorage implements IStorage {
     return count;
   }
   
+  /** Mark spells that aren't SRD so they're never offered; known copies stay. */
+  async retireSpells(names: string[]): Promise<void> {
+    if (!names.length) return;
+    await db.update(spells).set({ srdCompliant: false }).where(inArray(spells.name, names));
+  }
+
   // Character Spell operations
   async getCharacterSpells(characterId: number): Promise<(CharacterSpell & { spell: Spell })[]> {
     const results = await db.select({

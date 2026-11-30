@@ -61,12 +61,14 @@ app.use((req, res, next) => {
       // POST /api/spells/seed, so the `spells` table stayed empty in every
       // environment — which made the "Learn Spell" button a silent no-op,
       // because the client looked spells up by name in an empty table.
-      const existingSpells = await storage.getAllSpells();
-      if (existingSpells.length === 0) {
-        const { SRD_SPELLS } = await import("./spellData");
-        const seeded = await storage.seedSpells(SRD_SPELLS);
-        log(`Seeded ${seeded} SRD spells`);
-      }
+      // Add any SRD spells the table is missing (by name; existing rows are left
+      // alone), so spells added to spellData.ts reach databases seeded earlier.
+      // Non-SRD spells shipped before are marked so they're never offered again;
+      // characters who already know them keep them.
+      const { SRD_SPELLS, RETIRED_SPELLS } = await import("./spellData");
+      const seeded = await storage.seedSpells(SRD_SPELLS);
+      if (seeded) log(`Seeded ${seeded} SRD spells`);
+      await storage.retireSpells(RETIRED_SPELLS);
     } catch (error) {
       console.error('Error initializing sample data:', error);
     }

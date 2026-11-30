@@ -43,7 +43,6 @@ export const SPELLS: Record<string, SkirmishSpell> = {
   magic_missile: S({ id: "magic_missile", name: "Magic Missile", level: 1, shape: "auto", dice: "1d4+1", damageType: "force", darts: 3, text: "Three darts of 1d4+1 force that never miss (+1 dart per slot level above 1st)." }),
   guiding_bolt: S({ id: "guiding_bolt", name: "Guiding Bolt", level: 1, shape: "attack", dice: "4d6", damageType: "radiant", text: "Ranged spell attack, 4d6 radiant (+1d6 per slot level above 1st)." }),
   thunderwave: S({ id: "thunderwave", name: "Thunderwave", level: 1, shape: "save", save: "constitution", dice: "2d8", damageType: "thunder", halfOnSave: true, text: "Constitution save, 2d8 thunder, half on a success (+1d8 per slot level above 1st)." }),
-  dissonant_whispers: S({ id: "dissonant_whispers", name: "Dissonant Whispers", level: 1, shape: "save", save: "wisdom", dice: "3d6", damageType: "psychic", halfOnSave: true, text: "Wisdom save, 3d6 psychic, half on a success (+1d6 per slot level above 1st)." }),
   cure_wounds: S({ id: "cure_wounds", name: "Cure Wounds", level: 1, shape: "heal", dice: "1d8", addMod: true, text: "Touch, regain 1d8 + your spellcasting modifier HP (+1d8 per slot level above 1st)." }),
   healing_word: S({ id: "healing_word", name: "Healing Word", level: 1, shape: "heal", dice: "1d4", addMod: true, bonusAction: true, text: "Bonus action, regain 1d4 + your spellcasting modifier HP (+1d4 per slot level above 1st)." }),
 };
@@ -54,7 +53,7 @@ const CLASS_SPELLS: Record<string, { ability: "intelligence" | "wisdom" | "chari
   warlock: { ability: "charisma", spells: ["eldritch_blast"] },
   cleric: { ability: "wisdom", spells: ["sacred_flame", "guiding_bolt", "cure_wounds", "healing_word"] },
   druid: { ability: "wisdom", spells: ["produce_flame", "thunderwave", "cure_wounds", "healing_word"] },
-  bard: { ability: "charisma", spells: ["vicious_mockery", "dissonant_whispers", "cure_wounds", "healing_word"] },
+  bard: { ability: "charisma", spells: ["vicious_mockery", "thunderwave", "cure_wounds", "healing_word"] },
   paladin: { ability: "charisma", spells: ["cure_wounds"], minLevel: 2 },
   ranger: { ability: "wisdom", spells: ["cure_wounds"], minLevel: 2 },
 };

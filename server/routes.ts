@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { storage } from "./storage";
 import { buildTurnState, buildSpotlightDirective, type TurnState } from "./lib/turnOrder";
 import { describeRollForNarrator, isAttackRoll, rollSucceeded } from "./lib/rollNarration";
+import { resolveStoryCast, castFromPanel, turnTagFor, castPromptLine, casterSheetLine, nextConcentration, castSummary } from "./play/storyCasting";
 import { ensureCombatForAttack, attackIntentDirective } from "./lib/combatEntry";
 import { scenesInFinalChapter, streamFinaleDirective } from "./lib/finale";
 import { cleanChoices } from "./lib/choiceHygiene";
@@ -2042,6 +2043,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         gold: ((characterData as any).gold || 0) + starterGold,
         silver: ((characterData as any).silver || 0) + starterSilver
       } as any);
+      try {
+        const { grantStarterSpells } = await import("./play/spellbook");
+        await grantStarterSpells(character);
+      } catch (e) { console.error("Starter spells failed:", e); }
       res.status(201).json(character);
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -2212,6 +2217,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const character = await storage.createCharacter(characterPayload as any);
+      try {
+        const { grantStarterSpells } = await import("./play/spellbook");
+        await grantStarterSpells(character);
+      } catch (e) { console.error("Starter spells failed:", e); }
 
       if (campaignId) {
         await storage.addCampaignParticipant({
@@ -7098,6 +7107,12 @@ Return your response as a JSON object with these fields:
   app.get("/api/characters/:characterId/spells", async (req, res) => {
     try {
       const characterId = parseInt(req.params.characterId);
+      // Casters made before spells were handed out get their starter kit now.
+      const owner = await storage.getCharacter(characterId);
+      if (owner) {
+        const { grantStarterSpells } = await import("./play/spellbook");
+        await grantStarterSpells(owner);
+      }
       const characterSpells = await storage.getCharacterSpells(characterId);
       res.json(characterSpells);
     } catch (error) {
@@ -7107,37 +7122,42 @@ Return your response as a JSON object with these fields:
   });
   
   // Learn a new spell
-  app.post("/api/characters/:characterId/spells", async (req, res) => {
+  app.post("/api/characters/:characterId/spells", isAuthenticated, async (req: any, res) => {
     try {
       const characterId = parseInt(req.params.characterId);
-      const { spellId, source, acquisitionStory } = req.body;
+      const { spellId, acquisitionStory } = req.body;
+      // Players add spells through their class; other sources (items, feats,
+      // race) come from the game itself, not this endpoint.
+      const source = req.body.source === "scroll" ? "scroll" : "class";
       
-      // Check if character exists
       const character = await storage.getCharacter(characterId);
       if (!character) {
         return res.status(404).json({ message: "Character not found" });
       }
+      if (character.userId !== req.user.id) {
+        return res.status(403).json({ message: "Not your character" });
+      }
       
-      // Check if spell exists
       const spell = await storage.getSpell(spellId);
       if (!spell) {
         return res.status(404).json({ message: "Spell not found" });
       }
       
-      // Check if already known
-      const existing = await storage.getCharacterSpell(characterId, spellId);
-      if (existing) {
-        return res.status(400).json({ message: "Character already knows this spell" });
+      const { ruleLearn, startsPrepared } = await import("./play/spellbook");
+      const known = await storage.getCharacterSpells(characterId);
+      const ruling = ruleLearn(character, spell, known, source);
+      if (!ruling.ok) {
+        return res.status(400).json({ message: ruling.message, rule: ruling.rule });
       }
       
       const characterSpell = await storage.learnSpell({
         characterId,
         spellId,
-        source: source || 'class',
+        source,
         acquiredAt: new Date().toISOString(),
         acquiredLevel: character.level,
         acquisitionStory,
-        isPrepared: spell.level === 0, // Cantrips are always prepared
+        isPrepared: startsPrepared(character, spell, known),
         inSpellbook: true
       });
       
@@ -7149,11 +7169,21 @@ Return your response as a JSON object with these fields:
   });
   
   // Prepare/unprepare a spell
-  app.patch("/api/characters/:characterId/spells/:spellId/prepare", async (req, res) => {
+  app.patch("/api/characters/:characterId/spells/:spellId/prepare", isAuthenticated, async (req: any, res) => {
     try {
       const characterId = parseInt(req.params.characterId);
       const spellId = parseInt(req.params.spellId);
-      const { prepared } = req.body;
+      const prepared = !!req.body.prepared;
+      
+      const character = await storage.getCharacter(characterId);
+      if (!character) return res.status(404).json({ message: "Character not found" });
+      if (character.userId !== req.user.id) return res.status(403).json({ message: "Not your character" });
+      const known = await storage.getCharacterSpells(characterId);
+      const entry = known.find((k) => k.spellId === spellId);
+      if (!entry) return res.status(404).json({ message: "Character spell not found" });
+      const { rulePrepare } = await import("./play/spellbook");
+      const ruling = rulePrepare(character, entry, known, prepared);
+      if (!ruling.ok) return res.status(400).json({ message: ruling.message, rule: ruling.rule });
       
       const updated = await storage.prepareSpell(characterId, spellId, prepared);
       if (!updated) {
@@ -7167,10 +7197,13 @@ Return your response as a JSON object with these fields:
   });
   
   // Forget a spell
-  app.delete("/api/characters/:characterId/spells/:spellId", async (req, res) => {
+  app.delete("/api/characters/:characterId/spells/:spellId", isAuthenticated, async (req: any, res) => {
     try {
       const characterId = parseInt(req.params.characterId);
       const spellId = parseInt(req.params.spellId);
+      const character = await storage.getCharacter(characterId);
+      if (!character) return res.status(404).json({ message: "Character not found" });
+      if (character.userId !== req.user.id) return res.status(403).json({ message: "Not your character" });
       
       await storage.forgetSpell(characterId, spellId);
       res.json({ success: true });
@@ -7225,9 +7258,12 @@ Return your response as a JSON object with these fields:
   });
   
   // Use a spell slot
-  app.post("/api/characters/:characterId/spell-slots/use", async (req, res) => {
+  app.post("/api/characters/:characterId/spell-slots/use", isAuthenticated, async (req: any, res) => {
     try {
       const characterId = parseInt(req.params.characterId);
+      const owner = await storage.getCharacter(characterId);
+      if (!owner) return res.status(404).json({ message: "Character not found" });
+      if (owner.userId !== req.user.id) return res.status(403).json({ message: "Not your character" });
       const { slotLevel } = req.body;
       
       if (!slotLevel || slotLevel < 1 || slotLevel > 9) {
@@ -7248,9 +7284,12 @@ Return your response as a JSON object with these fields:
   });
   
   // Reset spell slots (long rest)
-  app.post("/api/characters/:characterId/spell-slots/reset", async (req, res) => {
+  app.post("/api/characters/:characterId/spell-slots/reset", isAuthenticated, async (req: any, res) => {
     try {
       const characterId = parseInt(req.params.characterId);
+      const owner = await storage.getCharacter(characterId);
+      if (!owner) return res.status(404).json({ message: "Character not found" });
+      if (owner.userId !== req.user.id) return res.status(403).json({ message: "Not your character" });
       const slots = await storage.resetSpellSlots(characterId);
       if (!slots) {
         return res.status(404).json({ message: "Character spell slots not found" });
@@ -7284,7 +7323,7 @@ Return your response as a JSON object with these fields:
       // dialog forever, and the client had no id to POST back.
       const classSpells = await storage.getSpellsByClass(character.class.toLowerCase());
       const maxLevel = getMaxSpellLevel(character.class, character.level);
-      const allAvailable = classSpells.filter(s => (s.level ?? 0) <= maxLevel);
+      const allAvailable = classSpells.filter(s => (s.level ?? 0) <= maxLevel && s.srdCompliant !== false);
 
       // Get already known spells
       const knownSpells = await storage.getCharacterSpells(characterId);
@@ -7293,11 +7332,13 @@ Return your response as a JSON object with these fields:
       // Filter out known spells
       const available = allAvailable.filter(s => !knownIds.has(s.id));
 
+      const { spellLimits } = await import("@shared/rules/spellcasting");
       res.json({
         class: character.class,
         level: character.level,
         spells: available,
-        knownCount: knownSpells.length
+        knownCount: knownSpells.length,
+        limits: spellLimits(character),
       });
     } catch (error) {
       console.error("Error fetching available spells:", error);
@@ -18288,6 +18329,18 @@ Do not ignore this result. Build the entire next scene around this outcome.`;
       if (intent === 'attack') {
         attackIntentInfo = attackIntentDirective();
       }
+      // Spellcasting in the player's action, decided by the rules (the stream
+      // pass shares this decision, so a slot is spent once per turn).
+      const storyCast = castFromPanel(clientRollResult) ? null : await resolveStoryCast(
+        await storage.getCharacter(actingCharacterId ?? participants?.[0]?.characterId),
+        String(choice ?? ''),
+        (currentSession.storyState as any)?.concentration,
+        turnTagFor(currentSession),
+      );
+      if (storyCast) {
+        const castChar = await storage.getCharacter(storyCast.characterId);
+        attackIntentInfo = `${castPromptLine(storyCast, castChar)}${attackIntentInfo}`;
+      }
 
       // Get current quests from story state
       const currentQuests = (currentSession.storyState as any)?.activeQuests || [];
@@ -18335,7 +18388,7 @@ PLAYER CHARACTER:
 - Currency: ${gold} gp, ${silver} sp, ${copper} cp${turnFlags.levelUps ? (() => {
   const line = featuresPromptLine(character.class, character.level || 1, character.subclass, parseFeatureState(character.features));
   return line ? `\n- ${line}\n  (Offer choices that use these when the fiction fits, e.g. a bonus-action Dash/Hide for Cunning Action. Never invent uses beyond the counts shown.)` : '';
-})() : ''}
+})() : ''}${await (async () => { const sheet = await casterSheetLine(character, (currentSession.storyState as any)?.concentration); return sheet ? `\n${sheet}` : ''; })()}
 
 IMPORTANT CHARACTER STATUS:
 ${character.status === 'dead' ? '⚠️ THIS CHARACTER IS DEAD - They cannot take actions, speak, or participate in the adventure. The adventure should focus on their death and its consequences.' : 
@@ -21842,7 +21895,11 @@ ${cachedNarrative}
         } : currentStoryState.lastMovement,
         session1Retention: updatedSession1Retention,
         momentousChoices: currentStoryState.momentousChoices || [],
-        sessionBreakpoint: storyAdvancement.sessionBreakpoint || false
+        sessionBreakpoint: storyAdvancement.sessionBreakpoint || false,
+        // Story casts and combat-panel casts both start concentration.
+        concentration: castFromPanel(clientRollResult) && clientRollResult?.concentration && actingCharacterId
+          ? { ...(currentStoryState.concentration ?? {}), [String(actingCharacterId)]: { spell: String(clientRollResult.spellName ?? ''), since: new Date().toISOString() } }
+          : nextConcentration(currentStoryState.concentration, storyCast),
       };
       mergedStoryState.questHook = { turn: questHookDecision.turn, lastOfferTurn: newSideQuest ? questHookDecision.turn : readQuestHookState(sessionStoryState).lastOfferTurn };
       
@@ -24831,6 +24888,7 @@ Respond with JSON:
       res.json({
         ...(sessionAdvanced && newSessionData ? newSessionData : updatedSession),
         progression: characterProgression,
+        spellCast: castSummary(storyCast),
         newSideQuest,
         dungeonMapData: updatedMapData,
         dungeonMapId: updatedMapId,
@@ -25123,8 +25181,14 @@ Respond with JSON:
         const pc = streamActor!;
         if (pc) {
           playerCharInfo = `\nPlayer Character: ${pc.name} (Level ${pc.level || 1} ${pc.class || "Fighter"}, HP ${pc.hitPoints || 0}/${pc.maxHitPoints || 1}, AC ${pc.armorClass || 10}, Status: ${pc.status || 'conscious'})`;
+          const sheet = await casterSheetLine(pc, storyState.concentration);
+          if (sheet) playerCharInfo += `\n${sheet}`;
         }
       }
+      // A spell in the player's action is settled by the rules (shared with the
+      // concurrent /advance-story pass, so the slot is spent once).
+      const streamCast = castFromPanel(clientRollResult) ? null : await resolveStoryCast(streamActor, String(choice ?? ''), storyState.concentration, turnTagFor(await storage.getCurrentSession(campaignId)));
+      const streamCastLine = castPromptLine(streamCast, streamActor);
 
       let combatContext = "";
       if (inCombat && storyState.combatants?.length > 0) {
@@ -25183,7 +25247,7 @@ Current Story State: ${JSON.stringify({
 })}
 
 The player chose: "${choice || "Continue the adventure"}"
-${describeRollForNarrator(rollResult, streamActor?.name)}${intent === 'attack' && !rollResult ? attackIntentDirective() : ''}${streamBeat ? `\n${beatPromptLine(streamDanger?.beat ?? streamBeat)} (Write only the prose; the choices are written separately.)\n` : ''}${streamLedgerLine ? `\n${streamLedgerLine}\n` : ''}${streamP4Line.trim() ? `\n${streamP4Line}\n` : ''}${streamDanger?.promptLine ? `\n${streamDanger.promptLine}\n` : ''}${streamPartyLine ? `\n${streamPartyLine}\n` : ''}${streamCharLine ? `\n${streamCharLine}\n` : ''}${streamQuestHook ? `\n${streamQuestHook}\n` : ''}
+${describeRollForNarrator(rollResult, streamActor?.name)}${streamCastLine}${intent === 'attack' && !rollResult ? attackIntentDirective() : ''}${streamBeat ? `\n${beatPromptLine(streamDanger?.beat ?? streamBeat)} (Write only the prose; the choices are written separately.)\n` : ''}${streamLedgerLine ? `\n${streamLedgerLine}\n` : ''}${streamP4Line.trim() ? `\n${streamP4Line}\n` : ''}${streamDanger?.promptLine ? `\n${streamDanger.promptLine}\n` : ''}${streamPartyLine ? `\n${streamPartyLine}\n` : ''}${streamCharLine ? `\n${streamCharLine}\n` : ''}${streamQuestHook ? `\n${streamQuestHook}\n` : ''}
 ${resolveFlags(campaign).promptDiet ? `${antiRepeatBlock(recentTitles, recentLocations, { ledger: resolveFlags(campaign).ledger })}
 ` : `ANTI-REPETITION — DO NOT reuse these:
 - Recent titles: ${recentTitles.map(t => `"${t}"`).join(', ')}
@@ -25201,7 +25265,7 @@ SCENE TEMPERATURE — MATCH INTENSITY TO CONTEXT:
 - A story always at maximum intensity becomes exhausting. Vary pacing so dramatic moments land.
 - Do NOT reuse imagery, phrasing, or sentence structures from the previous scene.
 ${inCombat ? 'This is a COMBAT scene — describe the battle action using the EXACT enemy names listed above.' : ''}
-No JSON, no choices, no game mechanics — just the story text.`;
+No JSON, no choices, no game mechanics — just the story text.${streamCast && !streamCast.check.ok ? ' (Exception: the one sentence explaining why the spell could not be cast.)' : ''}`;
 
       // Danger spec Phase 5: a routine combat round streams its one line at once, no model call.
       if (isFastRound(resolveFlags(campaign), storyState, rollResult, { plannedThreat: !!streamDanger?.plan, clockFired: !!streamP4.trigger })) {
