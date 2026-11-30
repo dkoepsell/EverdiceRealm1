@@ -391,6 +391,93 @@ function SpellSlotTracker({ slots, characterId, onSlotUsed }: {
   );
 }
 
+interface CastingNumbers {
+  caster: boolean;
+  canCast?: boolean;
+  ability?: string;
+  abilityScore?: number;
+  abilityMod?: number;
+  proficiency?: number;
+  attackBonus?: number;
+  saveDC?: number;
+  kind?: "full" | "half" | "pact";
+  ritualCaster?: boolean;
+  limits?: { cantrips: number; spellsKnown: number | null; preparedMax: number | null; spellbookSize: number | null; maxSpellLevel: number; style: "known" | "prepared" | null; wholeClassList: boolean };
+}
+
+const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * "How your magic works": this character's spellcasting numbers with the
+ * arithmetic behind them, and the rules of their kind of caster, so the sheet
+ * teaches what a player at a real table needs to know.
+ */
+function HowYourMagicWorks({ characterId, characterClass, characterLevel }: { characterId: number; characterClass: string; characterLevel: number }) {
+  const [open, setOpen] = useState(false);
+  const { data: n } = useQuery<CastingNumbers>({ queryKey: [`/api/characters/${characterId}/spellcasting`] });
+  if (!n?.caster || !n.limits) return null;
+  const L = n.limits;
+  const ab = cap(n.ability ?? "");
+  const levelWord = (k: number) => (k === 1 ? "1st" : k === 2 ? "2nd" : k === 3 ? "3rd" : `${k}th`);
+  return (
+    <Card data-testid="how-magic-works">
+      <CardHeader className="py-3">
+        <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen(!open)}>
+          <CardTitle className="text-base flex items-center gap-2"><Sparkles className="h-4 w-4 text-purple-500" /> How your magic works</CardTitle>
+          <span className="text-sm text-muted-foreground">Save DC {n.saveDC} · Spell attack {signed(n.attackBonus ?? 0)} {open ? "▲" : "▼"}</span>
+        </button>
+      </CardHeader>
+      {open && (
+        <CardContent className="space-y-3 text-sm pt-0">
+          <div>
+            <p className="font-semibold">Your spellcasting ability is {ab}.</p>
+            <p className="text-muted-foreground">{ab} {n.abilityScore} gives a {signed(n.abilityMod ?? 0)} modifier. At level {characterLevel} your proficiency bonus is +{n.proficiency}.</p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="rounded-md border p-2">
+              <p className="font-semibold">Spell save DC {n.saveDC}</p>
+              <p className="text-muted-foreground">8 + proficiency {n.proficiency} + {ab} {signed(n.abilityMod ?? 0)}. Targets roll a saving throw against this; meeting it resists the spell.</p>
+            </div>
+            <div className="rounded-md border p-2">
+              <p className="font-semibold">Spell attack {signed(n.attackBonus ?? 0)}</p>
+              <p className="text-muted-foreground">Proficiency {n.proficiency} + {ab} {signed(n.abilityMod ?? 0)}. Roll a d20, add this, and meet the target's Armor Class to hit.</p>
+            </div>
+          </div>
+          <div>
+            <p className="font-semibold">{L.style === "known" ? "You know your spells" : "You prepare your spells"}</p>
+            <p className="text-muted-foreground">
+              {L.style === "known"
+                ? `As a ${characterClass} you know ${L.spellsKnown} spells and ${L.cantrips} cantrips, and can cast any of them without preparing. When you level up you learn more and may swap one.`
+                : L.wholeClassList
+                  ? `After each long rest you prepare ${L.preparedMax} spells (${ab} modifier + ${n.kind === "half" ? "half your level" : "your level"}) from the whole ${characterClass} list. You know ${L.cantrips} cantrips.`
+                  : `Your spellbook holds the spells you've learned (${L.spellbookSize} from levelling, more copied from scrolls). After each long rest you prepare ${L.preparedMax} of them (${ab} modifier + your level). You know ${L.cantrips} cantrips.`}
+            </p>
+          </div>
+          <div>
+            <p className="font-semibold">Spell slots</p>
+            <p className="text-muted-foreground">
+              {!n.canCast
+                ? `${characterClass}s gain spell slots at 2nd level.`
+                : n.kind === "pact"
+                  ? `Your Pact Magic slots are all the same level (${levelWord(L.maxSpellLevel)} now) and come back on a short or long rest.`
+                  : `Casting a spell of 1st level or higher spends a slot of that level or higher; your highest is ${levelWord(L.maxSpellLevel)}. All slots return after a long rest. A higher slot can power a lower spell, often for a bigger effect.`}
+              {" "}Cantrips never use a slot and grow stronger at levels 5, 11 and 17.
+            </p>
+          </div>
+          <div>
+            <p className="font-semibold">Concentration{n.ritualCaster ? " and rituals" : ""}</p>
+            <p className="text-muted-foreground">
+              Spells marked concentration last only while you focus: one at a time, and taking damage calls for a Constitution save (DC 10 or half the damage) to keep it.
+              {n.ritualCaster ? " Spells with the ritual tag can be cast without a slot if you take 10 extra minutes." : ""}
+            </p>
+          </div>
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
 export default function SpellBook({ 
   characterId, 
   characterClass, 
@@ -596,6 +683,7 @@ export default function SpellBook({
         </CardHeader>
         <CardContent>
           {spellSlots && <SpellSlotTracker slots={spellSlots} characterId={characterId} />}
+          {!readOnly && <div className="mt-3"><HowYourMagicWorks characterId={characterId} characterClass={characterClass} characterLevel={characterLevel} /></div>}
           
           <div className="flex flex-wrap gap-2 mb-4">
             <div className="flex-1 min-w-[200px]">

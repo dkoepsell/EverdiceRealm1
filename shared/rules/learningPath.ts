@@ -16,7 +16,12 @@ export interface Lesson {
   hook: string;
   /** What the DM is asked to make happen. */
   dmFocus: string;
+  /** Lessons only some characters can play (the magic track). */
+  classes?: string[];
+  minLevel?: number;
 }
+
+export type Track = "core" | "magic";
 
 export const LESSONS: Lesson[] = [
   {
@@ -69,8 +74,65 @@ export const LESSONS: Lesson[] = [
   },
 ];
 
+const ALL_CASTERS = ["bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "warlock", "wizard"];
+
+/**
+ * The magic track: how spellcasting works at a real table, one rule per
+ * one-shot, played with the player's own caster so the spells on their sheet
+ * are the ones the lesson exercises. Counts as learned when the rule fires
+ * (a cast in story or combat, preparing spells, a concentration save).
+ */
+export const MAGIC_LESSONS: Lesson[] = [
+  {
+    id: "magic_slots", title: "Cantrips and spell slots", pitch: "What's free to cast, and what costs you.", minutes: 10,
+    ruleIds: ["spell_slots", "cantrips"], classes: ALL_CASTERS, minLevel: 1,
+    hook: "Night watch over a stalled caravan, where small troubles keep coming and one real one is on its way.",
+    dmFocus: "Fill the first scenes with small problems a cantrip solves for free (light, a nudge, a trick of illusion, a warning shot), then bring one real threat where spending a spell slot clearly matters. Afterwards, let the character notice how many slots remain and that a long rest brings them back.",
+  },
+  {
+    id: "magic_attack_save", title: "Spell attacks and saving throws", pitch: "Hit their armor, or test their reflexes and will.", minutes: 10,
+    ruleIds: ["spell_attack", "spell_save_dc"], classes: ALL_CASTERS, minLevel: 1,
+    hook: "A toll bridge held by an armored knight-errant and his quick, lightly armored squire.",
+    dmFocus: "Pit the caster against two foes who reward different spells: one in heavy armor with poor Dexterity (save spells shine) and one nimble but unarmored (attack spells shine). If the player hesitates, have someone remark on the knight's plate. Name 'spell attack', 'Armor Class', 'saving throw' and 'save DC' when they come up.",
+  },
+  {
+    id: "magic_preparing", title: "Choosing your spells", pitch: "Prepared spells, known spells, and planning ahead.", minutes: 10,
+    ruleIds: ["prepared_spells", "known_spells"], classes: ALL_CASTERS, minLevel: 1,
+    hook: "A scout returns before dawn: the crypt ahead is full of restless dead, and there's one long rest to get ready.",
+    dmFocus: "Before the long rest, tell the player plainly what lies ahead and invite them to open their spellbook and choose (or review) their spells. Then make the choices pay off: the right spell should make a scene easier. Say 'prepare' for Clerics, Druids, Paladins and Wizards, and 'spells known' for the others.",
+  },
+  {
+    id: "magic_concentration", title: "Concentration under fire", pitch: "Keeping a spell going while you're being hit.", minutes: 10,
+    ruleIds: ["concentration"], classes: ALL_CASTERS, minLevel: 1,
+    hook: "Keep a protective spell up over a wounded companion while raiders harry the camp.",
+    dmFocus: "Invite a concentration spell early (Bless, Faerie Fire, Hunter's Mark, Shield of Faith, Detect Magic), then have enemies go for the caster so damage forces Constitution saves. Make it visible that casting a second concentration spell ends the first.",
+  },
+  {
+    id: "magic_upcasting", title: "Casting at a higher level", pitch: "When a bigger slot is worth it.", minutes: 10,
+    ruleIds: ["upcasting"], classes: ALL_CASTERS.filter((c) => c !== "paladin" && c !== "ranger"), minLevel: 3,
+    hook: "A rope bridge, a goblin war band, and a friend who needs more healing than one spell can give.",
+    dmFocus: "Give the caster a moment where a stronger version of a 1st-level spell is worth a 2nd-level slot (more healing, more darts, more targets), and a later moment where they'd want that slot for something else.",
+  },
+  {
+    id: "magic_rituals", title: "Rituals and utility magic", pitch: "Magic that costs time instead of slots.", minutes: 8,
+    ruleIds: ["ritual_casting"], classes: ["bard", "cleric", "druid", "wizard"], minLevel: 1,
+    hook: "A sealed vault, a strange idol, and plenty of time.",
+    dmFocus: "No combat pressure. Present mysteries that ritual spells answer (Detect Magic, Identify, Comprehend Languages, Alarm, Find Familiar). Point out that a ritual takes 10 minutes longer and uses no slot, and that time is what they have here.",
+  },
+];
+
+export function lessonsFor(track: Track): Lesson[] {
+  return track === "magic" ? MAGIC_LESSONS : LESSONS;
+}
+
+/** Can this character play the lesson? */
+export function lessonFits(lesson: Lesson, character: { class?: string | null; level?: number | null }): boolean {
+  if (lesson.classes && !lesson.classes.includes((character.class ?? "").toLowerCase())) return false;
+  return (character.level ?? 1) >= (lesson.minLevel ?? 1);
+}
+
 export function lessonById(id: unknown): Lesson | undefined {
-  return typeof id === "string" ? LESSONS.find((l) => l.id === id) : undefined;
+  return typeof id === "string" ? [...LESSONS, ...MAGIC_LESSONS].find((l) => l.id === id) : undefined;
 }
 
 export interface LessonProgress {
@@ -80,9 +142,9 @@ export interface LessonProgress {
   state: "learned" | "next" | "locked";
 }
 
-export function learningProgress(rulesSeen: Set<string>, skipped: Set<string> = new Set()): LessonProgress[] {
+export function learningProgress(rulesSeen: Set<string>, skipped: Set<string> = new Set(), lessons: Lesson[] = LESSONS): LessonProgress[] {
   let nextGiven = false;
-  return LESSONS.map((lesson) => {
+  return lessons.map((lesson) => {
     const learned = skipped.has(lesson.id) || lesson.ruleIds.some((r) => rulesSeen.has(r));
     if (learned) return { lesson, learned, state: "learned" };
     if (!nextGiven) {
@@ -94,5 +156,8 @@ export function learningProgress(rulesSeen: Set<string>, skipped: Set<string> = 
 }
 
 export function lessonPromptLine(lesson: Lesson): string {
-  return `LESSON ONE-SHOT: "${lesson.title}". ${lesson.dmFocus} When the mechanic comes up, use its real 5e name in the narration. Keep the whole adventure to about ${lesson.minutes} minutes.`;
+  const magic = MAGIC_LESSONS.includes(lesson)
+    ? " This is a spellcasting lesson: build the scenes around the spells actually on the character's sheet, offer spell choices from that list, and let the game's rules decide slots, saves and concentration."
+    : "";
+  return `LESSON ONE-SHOT: "${lesson.title}". ${lesson.dmFocus}${magic} When the mechanic comes up, use its real 5e name in the narration. Keep the whole adventure to about ${lesson.minutes} minutes.`;
 }

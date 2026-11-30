@@ -10,6 +10,7 @@ import type { Campaign, Character } from "@shared/schema";
 import { getClassDef } from "@shared/rules/classProgression";
 import { normalizeCampaignLength, pacingForLength } from "@shared/rules/campaignLength";
 import { LearningPathCard } from "./LearningPathCard";
+import { MagicTrackCard } from "./MagicTrackCard";
 import { LevelUpButton } from "@/components/character/LevelUpDialog";
 
 interface JournalLite { recap: string[] }
@@ -102,6 +103,7 @@ export function HomeScreen({
         )}
 
         {showLearningPath && <LearningPathCard characterId={character?.id ?? null} onStarted={onStartedLesson} />}
+        {showLearningPath && <MagicTrackCard onStarted={onStartedLesson} />}
 
         <div className="grid grid-cols-2 gap-3">
           <Link href="/begin" className="ed-card block p-4 text-center hover:border-[var(--ed-gold)]" data-testid="home-new-oneshot">

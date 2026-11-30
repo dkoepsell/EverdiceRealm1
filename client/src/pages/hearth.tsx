@@ -1,3 +1,4 @@
+import { MagicTrackCard } from "@/components/play/MagicTrackCard";
 import { useState, useEffect, useCallback } from "react";
 import { DowntimeHooksCard } from "@/components/play/DowntimeHooksCard";
 import { LearningPathCard, useEngagementFlags } from "@/components/play/LearningPathCard";
@@ -741,6 +742,9 @@ export default function HearthPage() {
             <div className="w-full max-w-sm">
               <LearningPathCard
                 characterId={null}
+                onStarted={(id) => { try { localStorage.setItem("activeCampaignId", String(id)); } catch { /* private mode */ } navigateHearth("/play"); }}
+              />
+              <MagicTrackCard
                 onStarted={(id) => { try { localStorage.setItem("activeCampaignId", String(id)); } catch { /* private mode */ } navigateHearth("/play"); }}
               />
             </div>

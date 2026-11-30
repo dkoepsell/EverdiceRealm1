@@ -26,8 +26,11 @@ import {
   ordinal,
   isCaster,
   casterInfo,
+  concentrationDC,
+  proficiencyBonus,
   type CastCheck,
 } from "@shared/rules/spellcasting";
+import { getClassDef } from "@shared/rules/classProgression";
 import { grantStarterSpells, ensureSpellSlots } from "./spellbook";
 
 export interface Concentration { spell: string; since: string }
@@ -215,4 +218,108 @@ export function castSummary(cast: StoryCast | null) {
     reason: c.reason ?? null,
     rule: c.rule ?? null,
   };
+}
+
+export interface ConcentrationCheck {
+  spell: string;
+  damage: number;
+  dc: number;
+  roll: number;
+  bonus: number;
+  total: number;
+  kept: boolean;
+  /** Why it ended without a roll (dropped to 0 HP). */
+  autoLost?: string;
+}
+
+/**
+ * A concentrating caster who takes damage makes a Constitution saving throw,
+ * DC 10 or half the damage (whichever is higher); at 0 hit points the spell
+ * simply ends. Returns null when the character isn't concentrating.
+ */
+export function concentrationCheck(character: Character, damage: number, newHp: number, map: ConcentrationMap | null | undefined, d20: () => number = () => Math.floor(Math.random() * 20) + 1): ConcentrationCheck | null {
+  const entry = map?.[String(character.id)];
+  if (!entry || damage <= 0) return null;
+  const dc = concentrationDC(damage);
+  const prof = ((getClassDef(character.class ?? "")?.savingThrows ?? []) as string[]).some((a) => a.toLowerCase().startsWith("con")) ? proficiencyBonus(character.level ?? 1) : 0;
+  const bonus = Math.floor(((character.constitution ?? 10) - 10) / 2) + prof;
+  if (newHp <= 0) return { spell: entry.spell, damage, dc, roll: 0, bonus, total: 0, kept: false, autoLost: "Dropping to 0 hit points ends concentration." };
+  const roll = d20();
+  const total = roll + bonus;
+  return { spell: entry.spell, damage, dc, roll, bonus, total, kept: total >= dc };
+}
+
+export function withoutConcentration(map: ConcentrationMap | null | undefined, characterId: number): ConcentrationMap {
+  const out = { ...(map ?? {}) };
+  delete out[String(characterId)];
+  return out;
+}
+
+export function concentrationDetail(c: ConcentrationCheck) {
+  if (c.autoLost) return `${c.spell} ends: ${c.autoLost}`;
+  return `Took ${c.damage} damage: Constitution save d20(${c.roll}) ${c.bonus >= 0 ? "+" : "-"} ${Math.abs(c.bonus)} = ${c.total} vs DC ${c.dc}. ${c.kept ? `${c.spell} holds.` : `${c.spell} ends.`}`;
+}
+
+// ── "The rule underneath" for spellcasting ───────────────────────────────────
+
+const ABILITY_SHORT: Record<string, string> = {
+  strength: "Str", dexterity: "Dex", constitution: "Con", intelligence: "Int", wisdom: "Wis", charisma: "Cha",
+};
+
+function mathLine(character: Character) {
+  const info = casterInfo(character.class);
+  if (!info) return "";
+  const prof = proficiencyBonus(character.level ?? 1);
+  const m = Math.floor((((character as any)[info.ability] ?? 10) - 10) / 2);
+  return { prof, mod: m, ability: ABILITY_SHORT[info.ability] ?? info.ability };
+}
+
+/** Which rules a cast shows, with the numbers that applied. */
+export function castRules(
+  spell: { name: string; level: number; damageDice?: string | null; concentration?: boolean | null; savingThrow?: string | null },
+  outcome: { ok: boolean; slotLevel: number | null; ritual?: boolean; reason?: string | null; slotsAfter?: string },
+  character: Character,
+): { id: string; detail?: string }[] {
+  const out: { id: string; detail?: string }[] = [];
+  const L = spellLimits(character);
+  if (!outcome.ok) {
+    const r = outcome.reason ?? "";
+    if (/prepared/i.test(r)) out.push({ id: "prepared_spells", detail: `${spell.name} isn't on today's list. You can prepare ${L.preparedMax ?? 0} spells.` });
+    else if (/isn't one of your spells/i.test(r)) out.push({ id: L.style === "known" ? "known_spells" : "prepared_spells", detail: r });
+    else if (/slot/i.test(r)) out.push({ id: "spell_slots", detail: r });
+    return out;
+  }
+  const m = mathLine(character);
+  if (outcome.ritual) out.push({ id: "ritual_casting", detail: `${spell.name} cast as a ritual: 10 extra minutes, no slot spent.` });
+  else if (spell.level === 0) {
+    const dice = spell.damageDice ? spellDice(spell as any, 0, character.level ?? 1) : null;
+    out.push({ id: "cantrips", detail: dice ? `${spell.name} at level ${character.level ?? 1}: ${dice}. No slot spent.` : `${spell.name}: no slot spent.` });
+  } else if (outcome.slotLevel) {
+    out.push({ id: "spell_slots", detail: `${spell.name} used a ${ordinal(outcome.slotLevel)}-level slot.${outcome.slotsAfter ? ` Left: ${outcome.slotsAfter}.` : ""}` });
+    if (outcome.slotLevel > spell.level) out.push({ id: "upcasting", detail: `${ordinal(spell.level)}-level spell cast with a ${ordinal(outcome.slotLevel)}-level slot.` });
+  }
+  const res = spellResolution(spell as any);
+  if (m && res.kind === "attack") out.push({ id: "spell_attack", detail: `Spell attack +${m.prof + m.mod} = proficiency ${m.prof} + ${m.ability} ${m.mod >= 0 ? "+" : ""}${m.mod}.` });
+  if (m && res.kind === "save") out.push({ id: "spell_save_dc", detail: `DC ${8 + m.prof + m.mod} = 8 + proficiency ${m.prof} + ${m.ability} ${m.mod >= 0 ? "+" : ""}${m.mod}; targets make a ${SAVE_LABEL[res.save!] ?? "Dexterity"} save.` });
+  if (spell.concentration) out.push({ id: "concentration", detail: `${spell.name} needs concentration: one such spell at a time.` });
+  return out;
+}
+
+/** Rules for this turn's story cast, or for a cast made from the combat panel. */
+export async function turnSpellRules(cast: StoryCast | null, panelRoll: any, character: Character | null | undefined) {
+  if (!character) return [];
+  try {
+    if (cast) {
+      return castRules(cast.check.spell as any, { ok: cast.check.ok, slotLevel: cast.check.slotLevel, ritual: cast.check.ritual, reason: cast.check.reason, slotsAfter: cast.slotsAfter }, character);
+    }
+    if (castFromPanel(panelRoll) && panelRoll.spellName) {
+      const spell = await storage.getSpellByName(String(panelRoll.spellName));
+      if (!spell) return [];
+      const slots = await storage.getCharacterSpellSlots(character.id);
+      return castRules(spell, { ok: true, slotLevel: Number(panelRoll.slotLevel) || null, slotsAfter: slotSummary(slots) }, character);
+    }
+  } catch (e) {
+    console.error("[spellRules] failed (non-fatal):", e);
+  }
+  return [];
 }
