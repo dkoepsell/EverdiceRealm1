@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { casterInfo, ordinal } from "@shared/rules/spellcasting";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,6 +31,9 @@ interface Spell {
   healingDice?: string;
   concentration?: boolean;
   ritual?: boolean;
+  higherLevels?: string | null;
+  savingThrow?: string | null;
+  classes?: string[] | null;
 }
 
 interface CharacterSpell {
@@ -110,6 +114,10 @@ export default function CombatSpellPanel({
   disabled = false
 }: CombatSpellPanelProps) {
   const [showAllSpells, setShowAllSpells] = useState(false);
+  // A levelled spell with more than one usable slot level asks which slot to
+  // spend: upcasting is the player's choice, not the lowest free slot.
+  const [choosingSlot, setChoosingSlot] = useState<Spell | null>(null);
+  const knownCaster = casterInfo(characterClass)?.style === "known";
 
   const { data: knownSpells = [] } = useQuery<CharacterSpell[]>({
     queryKey: [`/api/characters/${characterId}/spells`],
@@ -176,7 +184,8 @@ export default function CombatSpellPanel({
     if (spell.level === 0) return { canCast: true };
     
     const charSpell = knownSpells.find(cs => cs.spell.id === spell.id);
-    if (!charSpell?.isPrepared && spell.level > 0) {
+    // Bards, Sorcerers, Warlocks and Rangers cast any spell they know.
+    if (!knownCaster && !charSpell?.isPrepared && spell.level > 0) {
       return { canCast: false, reason: "Not prepared" };
     }
     
@@ -188,23 +197,38 @@ export default function CombatSpellPanel({
     return { canCast: false, reason: "No slots available" };
   };
 
+  const slotOptions = (spell: Spell) => {
+    const out: number[] = [];
+    for (let i = Math.max(1, spell.level); i <= 9; i++) if (getSlotInfo(i).available > 0) out.push(i);
+    return out;
+  };
+
+  const castWithSlot = async (spell: Spell, slotLevel: number) => {
+    setChoosingSlot(null);
+    try {
+      await useSlotMutation.mutateAsync(slotLevel);
+      onCastSpell?.(spell, slotLevel);
+    } catch {
+      // The server refused the slot (already spent elsewhere); the slot view refreshes.
+      queryClient.invalidateQueries({ queryKey: [`/api/characters/${characterId}/spell-slots`] });
+    }
+  };
+
   const handleCastSpell = (spell: Spell) => {
     if (spell.level === 0) {
       onCastSpell?.(spell, 0);
       return;
     }
-    
-    for (let i = spell.level; i <= 9; i++) {
-      const { available } = getSlotInfo(i);
-      if (available > 0) {
-        useSlotMutation.mutate(i);
-        onCastSpell?.(spell, i);
-        return;
-      }
+    const options = slotOptions(spell);
+    if (options.length === 0) return;
+    if (options.length === 1) {
+      void castWithSlot(spell, options[0]);
+      return;
     }
+    setChoosingSlot(spell);
   };
 
-  const preparedSpells = knownSpells.filter(cs => cs.isPrepared || cs.spell.level === 0);
+  const preparedSpells = knownSpells.filter(cs => knownCaster || cs.isPrepared || cs.spell.level === 0);
   const displaySpells = showAllSpells ? knownSpells : preparedSpells;
   const cantrips = displaySpells.filter(cs => cs.spell.level === 0);
   const leveledSpells = displaySpells.filter(cs => cs.spell.level > 0);
@@ -263,6 +287,21 @@ export default function CombatSpellPanel({
             Show all known spells
           </Label>
         </div>
+
+        {choosingSlot && (
+          <div className="mb-2 rounded border border-purple-300 dark:border-purple-700 p-2 text-xs" data-testid="slot-chooser">
+            <p className="mb-1 font-medium">Cast {choosingSlot.name} with which slot?</p>
+            <div className="flex flex-wrap gap-1">
+              {slotOptions(choosingSlot).map(l => (
+                <Button key={l} size="sm" variant={l === choosingSlot.level ? "default" : "outline"} className="h-6 px-2 text-xs" onClick={() => castWithSlot(choosingSlot, l)} data-testid={`cast-slot-${l}`}>
+                  {ordinal(l)}{l > choosingSlot.level ? " (upcast)" : ""}
+                </Button>
+              ))}
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setChoosingSlot(null)}>Cancel</Button>
+            </div>
+            {choosingSlot.higherLevels && <p className="mt-1 opacity-80">At higher levels: {choosingSlot.higherLevels}</p>}
+          </div>
+        )}
 
         <Tabs defaultValue={usableMagicItems.length > 0 && !isSpellcaster ? "items" : "cantrips"} className="w-full">
           <TabsList className="w-full h-7 mb-2">

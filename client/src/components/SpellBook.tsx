@@ -422,6 +422,7 @@ export default function SpellBook({
   const { data: availableData, isLoading: loadingAvailable } = useQuery<{
     spells: Spell[];
     knownCount: number;
+    limits?: { cantrips: number; spellsKnown: number | null; preparedMax: number | null; spellbookSize: number | null; maxSpellLevel: number; style: "known" | "prepared" | null; wholeClassList: boolean };
   }>({
     queryKey: [`/api/characters/${characterId}/available-spells`],
     enabled: showLearnDialog,
@@ -431,9 +432,19 @@ export default function SpellBook({
   // onError, so server errors ("Spell not found", "already knows this spell")
   // were completely invisible and the buttons looked broken.
   const mutationError = (verb: string) => (error: any) => {
+    // apiRequest errors read "400: {json}"; show the server's message and,
+    // when it sends one, the rule behind it.
+    let description: string = error?.message || "Something went wrong. Please try again.";
+    const m = /^\d{3}: (\{[\s\S]*\})$/.exec(description);
+    if (m) {
+      try {
+        const body = JSON.parse(m[1]);
+        description = [body.message, body.rule].filter(Boolean).join(" ");
+      } catch { /* keep raw text */ }
+    }
     toast({
       title: `Couldn't ${verb} spell`,
-      description: error?.message || "Something went wrong. Please try again.",
+      description,
       variant: "destructive",
     });
   };
@@ -490,6 +501,21 @@ export default function SpellBook({
   })).filter(group => group.spells.length > 0);
   
   const preparedCount = knownSpells.filter(cs => cs.isPrepared && cs.spell.level > 0).length;
+  // The class budget, so players see the rule before they hit it.
+  const counted = knownSpells.filter(cs => !["race", "feat", "item"].includes((cs.source || "").toLowerCase()));
+  const lim = availableData?.limits;
+  const budget = lim ? [
+    `Cantrips ${counted.filter(cs => cs.spell.level === 0).length}/${lim.cantrips}`,
+    lim.spellsKnown != null ? `Spells known ${counted.filter(cs => cs.spell.level > 0).length}/${lim.spellsKnown}` : null,
+    lim.spellbookSize != null ? (() => {
+      // Spells copied from scrolls are extra; levelling fills the rest.
+      const copied = counted.filter(cs => cs.spell.level > 0 && (cs.source || "").toLowerCase() === "scroll").length;
+      const fromLevels = counted.filter(cs => cs.spell.level > 0).length - copied;
+      return `Spellbook ${fromLevels}/${lim.spellbookSize}${copied ? ` (+${copied} copied from scrolls)` : ""}`;
+    })() : null,
+    lim.preparedMax != null ? `Prepared ${preparedCount}/${lim.preparedMax}` : null,
+    lim.maxSpellLevel ? `Up to ${lim.maxSpellLevel === 1 ? "1st" : lim.maxSpellLevel === 2 ? "2nd" : lim.maxSpellLevel === 3 ? "3rd" : `${lim.maxSpellLevel}th`}-level spells` : null,
+  ].filter(Boolean).join(" · ") : null;
   
   if (loadingKnown) {
     return (
@@ -534,6 +560,8 @@ export default function SpellBook({
                     <DialogTitle>Learn New Spells</DialogTitle>
                     <DialogDescription>
                       Choose from spells available to your class and level
+                      {budget && <span className="block mt-1 font-medium" data-testid="spell-budget">{budget}</span>}
+                      {lim?.wholeClassList && <span className="block mt-1">You can prepare any spell on your class list; adding one here prepares it for today.</span>}
                     </DialogDescription>
                   </DialogHeader>
                   <ScrollArea className="h-[60vh]">

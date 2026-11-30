@@ -23,6 +23,7 @@ import { Campaign, CampaignSession, Character, Npc, WorldRegion, WorldLocation }
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { generateStory, StoryRequest } from "@/lib/openai";
 import { DiceType, DiceRoll, DiceRollResult, rollDice, clientRollDice, parseAndRollDice, rollSpellAttack, SpellDamageResult, SpellAttackResult } from "@/lib/dice";
+import { spellResolution, spellDice, magicMissileDarts, spellAttackBonus as rulesSpellAttackBonus, spellSaveDC as rulesSpellSaveDC } from "@shared/rules/spellcasting";
 import { getSkillModifier, parseDCFromText, calculateSuccessProbability, getLikelihoodDescription } from "@/lib/skills";
 import { trackEvent } from "@/lib/analytics";
 import WorldPlaceStrip from "@/components/world/WorldPlaceStrip";
@@ -448,8 +449,9 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
     attackerType: string;
     target: string;
     targetType: string;
-    attackRoll: { roll: number; modifier: number; total: number; isCritical: boolean; isCriticalMiss: boolean };
-    targetAC: number;
+    /** Absent for spells that don't make an attack roll (saving throws, Magic Missile). */
+    attackRoll?: { roll: number; modifier: number; total: number; isCritical: boolean; isCriticalMiss: boolean };
+    targetAC?: number;
     isHit: boolean;
     damage?: { diceRolls: number[]; diceType: string; modifier: number; total: number; isCritical: boolean } | null;
     targetNewHp?: number;
@@ -1616,6 +1618,21 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
       trackEvent("story", "advance_succeeded", {
         sessionNumber: data?.sessionNumber,
       }, { campaignId: campaign.id });
+
+      // Spells in the story are settled by the rules: say what it cost, or
+      // why it couldn't happen, and refresh the slot and spellbook views.
+      if (data?.spellCast) {
+        const sc = data.spellCast;
+        toast(sc.ok ? {
+          title: sc.ritual ? `${sc.spell}, as a ritual` : sc.slotLevel ? `${sc.spell}: ${sc.slotLevel === 1 ? "1st" : sc.slotLevel === 2 ? "2nd" : sc.slotLevel === 3 ? "3rd" : `${sc.slotLevel}th`}-level slot spent` : `${sc.spell} (cantrip)`,
+          description: [sc.slotLevel ? `Slots left: ${sc.slotsAfter}.` : null, sc.concentration ? `Concentrating on ${sc.concentration}${sc.endedConcentration ? ` (${sc.endedConcentration} ends)` : ""}.` : null, sc.ritual ? sc.rule : null].filter(Boolean).join(" ") || undefined,
+        } : {
+          title: `${sc.spell} can't be cast`,
+          description: [sc.reason, sc.rule].filter(Boolean).join(" "),
+          variant: "destructive",
+        });
+        queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && /\/api\/characters\/\d+\/(spell-slots|spells)$/.test(q.queryKey[0] as string) });
+      }
 
       // CRITICAL: Update sessions cache AND currentSession immediately to avoid stale combat HP.
       // The response includes the latest session data (post-combat re-save), so use it to
@@ -5029,89 +5046,116 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                                 }
                               }}
                               onCastSpell={(spell, slotLevel) => {
-                                // Handle casting combat spell
+                                // Combat casting by the SRD: the spell's own data decides
+                                // attack roll vs saving throw (and which save), cantrips
+                                // grow at 5th/11th/17th, and upcasting adds what the
+                                // spell's "At Higher Levels" text says.
                                 const inCombat = parsedStoryState?.inCombat;
                                 const enemies = (parsedStoryState?.combatants as any[] || []).filter(
                                   (c: any) => (c.type === 'enemy' || c.type === 'boss') && c.status !== 'defeated' && (c.currentHp > 0 || c.currentHp === undefined)
                                 );
                                 const validIndex = selectedTargetIndex < enemies.length ? selectedTargetIndex : 0;
                                 const targetEnemy = enemies.length > 0 ? enemies[validIndex] : null;
-                                
-                                if (inCombat && targetEnemy && spell.damageDice) {
-                                  const spellcastingAbility = ['Wizard'].includes(activeCharacter?.class || '') ? 'intelligence' : 
-                                                             ['Cleric', 'Druid', 'Ranger'].includes(activeCharacter?.class || '') ? 'wisdom' : 
-                                                             ['Sorcerer', 'Warlock', 'Bard', 'Paladin'].includes(activeCharacter?.class || '') ? 'charisma' : 'intelligence';
-                                  const abilityScore = (activeCharacter as any)?.[spellcastingAbility] || 10;
-                                  const abilityMod = Math.floor((abilityScore - 10) / 2);
-                                  const profBonus = Math.floor(((activeCharacter?.level || 1) - 1) / 4) + 2;
-                                  const spellAttackBonus = abilityMod + profBonus;
-                                  
-                                  const isAttackSpell = spell.castingTime?.toLowerCase().includes('action') && spell.range?.toLowerCase() !== 'self';
-                                  
-                                  if (isAttackSpell) {
-                                    const attackResult = rollSpellAttack(spellAttackBonus);
-                                    const targetAC = targetEnemy.ac || 10;
-                                    const isHit = attackResult.total >= targetAC;
-                                    
-                                    let damageResult: SpellDamageResult | null = null;
-                                    if (isHit && spell.damageDice) {
-                                      let damageDice = spell.damageDice;
-                                      if (slotLevel > spell.level) {
-                                        const diceMatch = spell.damageDice.match(/(\d+)d(\d+)/);
-                                        if (diceMatch) {
-                                          const extraDice = slotLevel - spell.level;
-                                          damageDice = `${parseInt(diceMatch[1]) + extraDice}d${diceMatch[2]}`;
-                                        }
-                                      }
-                                      damageResult = parseAndRollDice(damageDice, attackResult.isCritical, spell.damageType || 'magical');
-                                    }
-                                    
-                                    const combatLog = {
-                                      attacker: activeCharacter?.name || 'Player',
-                                      attackerType: 'player',
-                                      target: targetEnemy.name,
-                                      targetType: 'enemy',
-                                      attackRoll: { roll: attackResult.roll, modifier: spellAttackBonus, total: attackResult.total, isCritical: attackResult.isCritical, isCriticalMiss: attackResult.isCriticalMiss },
-                                      targetAC,
-                                      isHit,
-                                      damage: damageResult,
-                                      description: isHit 
-                                        ? `${activeCharacter?.name} casts ${spell.name}! ${attackResult.isCritical ? 'CRITICAL HIT! ' : ''}The spell strikes ${targetEnemy.name} for ${damageResult?.total || 0} ${spell.damageType || 'magical'} damage!`
-                                        : `${activeCharacter?.name} casts ${spell.name} but the spell misses ${targetEnemy.name}!`,
-                                      mechanicsBreakdown: `Spell Attack: d20(${attackResult.roll}) + ${spellAttackBonus} = ${attackResult.total} vs AC ${targetAC}${isHit && damageResult ? `. Damage: ${damageResult.diceRolls.join('+')}${damageResult.modifier ? `+${damageResult.modifier}` : ''}${attackResult.isCritical ? ' (doubled)' : ''} = ${damageResult.total}` : ''}`,
-                                    };
-                                    
-                                    setDetailedCombatLogs(prev => [...prev, combatLog]);
-                                    
-                                    triggerCombatAdvance(`Cast ${spell.name}`, {
-                                      type: 'spell_attack',
-                                      spellName: spell.name,
-                                      slotLevel,
-                                      attackRoll: attackResult,
-                                      damage: damageResult,
-                                      targetName: targetEnemy.name,
-                                      hit: isHit
-                                    });
-                                  } else {
-                                    const damageResult = parseAndRollDice(spell.damageDice, false, spell.damageType || 'magical');
-                                    
-                                    triggerCombatAdvance(`Cast ${spell.name}`, {
-                                      type: 'spell_save',
-                                      spellName: spell.name,
-                                      slotLevel,
-                                      damage: damageResult,
-                                      targetName: targetEnemy.name,
-                                      saveDC: 8 + profBonus + abilityMod,
-                                      saveType: 'dexterity'
-                                    });
+                                const caster = activeCharacter as any;
+                                const charLevel = activeCharacter?.level || 1;
+                                const castSlot = spell.level === 0 ? 0 : slotLevel;
+                                const slotNote = castSlot > spell.level ? ` (${castSlot}${castSlot === 2 ? 'nd' : castSlot === 3 ? 'rd' : 'th'}-level slot)` : '';
+                                const concentration = !!spell.concentration;
+                                const resolution = spellResolution(spell as any);
+                                const dice = spellDice(spell as any, Math.max(castSlot, spell.level), charLevel, 'damage');
+                                const isMissile = spell.name.toLowerCase() === 'magic missile';
+                                const name = activeCharacter?.name || 'Player';
+                                const damageType = spell.damageType || 'magical';
+
+                                // Rolls "2d6+1d8+3"-style expressions; a critical doubles the dice.
+                                const rollExpr = (expr: string, crit = false): SpellDamageResult => {
+                                  const rolls: number[] = []; let flat = 0; let die = 'd6';
+                                  for (const term of expr.replace(/\s+/g, '').split('+')) {
+                                    const m = term.match(/^(\d+)d(\d+)$/i);
+                                    if (m) {
+                                      const r = parseAndRollDice(`${m[1]}d${m[2]}`, crit, damageType);
+                                      rolls.push(...r.diceRolls); die = r.diceType;
+                                    } else if (/^-?\d+$/.test(term)) flat += Number(term);
                                   }
-                                } else if (!spell.damageDice) {
-                                  triggerCombatAdvance(`Cast ${spell.name}`, {
+                                  const total = Math.max(0, rolls.reduce((a, b) => a + b, 0) + flat);
+                                  return { diceRolls: rolls, diceType: die, modifier: flat, total, isCritical: crit, damageType };
+                                };
+
+                                if (!inCombat || !targetEnemy || (!dice && !isMissile) || resolution.kind === 'none') {
+                                  triggerCombatAdvance(`Cast ${spell.name}${slotNote}`, {
                                     type: 'spell_utility',
                                     spellName: spell.name,
-                                    slotLevel
+                                    slotLevel: castSlot,
+                                    concentration,
+                                    targetName: targetEnemy?.name,
                                   });
+                                  return;
                                 }
+
+                                if (isMissile || resolution.kind === 'auto') {
+                                  const darts = magicMissileDarts(Math.max(1, castSlot));
+                                  const damageResult = rollExpr(Array.from({ length: darts }, () => '1d4+1').join('+'));
+                                  setDetailedCombatLogs(prev => [...prev, {
+                                    attacker: name, attackerType: 'player', target: targetEnemy.name, targetType: 'enemy',
+                                    isHit: true, damage: damageResult,
+                                    description: `${name} casts ${spell.name}${slotNote}: ${darts} glowing darts strike ${targetEnemy.name} for ${damageResult.total} force damage.`,
+                                    mechanicsBreakdown: `Magic Missile never misses: ${darts} darts × (1d4+1) = ${damageResult.total}`,
+                                  }]);
+                                  triggerCombatAdvance(`Cast ${spell.name}${slotNote}`, {
+                                    type: 'spell_attack', spellName: spell.name, slotLevel: castSlot, autoHit: true, hit: true,
+                                    damage: damageResult, targetName: targetEnemy.name, concentration,
+                                  });
+                                  return;
+                                }
+
+                                if (resolution.kind === 'attack') {
+                                  const bonus = rulesSpellAttackBonus(caster);
+                                  const attackResult = rollSpellAttack(bonus);
+                                  const targetAC = targetEnemy.ac || 10;
+                                  // A natural 20 always hits and a natural 1 always misses.
+                                  const isHit = attackResult.isCritical || (!attackResult.isCriticalMiss && attackResult.total >= targetAC);
+                                  const damageResult = isHit ? rollExpr(dice!, attackResult.isCritical) : null;
+                                  setDetailedCombatLogs(prev => [...prev, {
+                                    attacker: name, attackerType: 'player', target: targetEnemy.name, targetType: 'enemy',
+                                    attackRoll: { roll: attackResult.roll, modifier: bonus, total: attackResult.total, isCritical: attackResult.isCritical, isCriticalMiss: attackResult.isCriticalMiss },
+                                    targetAC, isHit, damage: damageResult,
+                                    description: isHit
+                                      ? `${name} casts ${spell.name}${slotNote}! ${attackResult.isCritical ? 'CRITICAL HIT! ' : ''}It strikes ${targetEnemy.name} for ${damageResult?.total || 0} ${damageType} damage!`
+                                      : `${name} casts ${spell.name} but it misses ${targetEnemy.name}!`,
+                                    mechanicsBreakdown: `Spell attack: d20(${attackResult.roll}) + ${bonus} = ${attackResult.total} vs AC ${targetAC}${isHit && damageResult ? `. Damage ${dice}${attackResult.isCritical ? ' (dice doubled)' : ''}: ${damageResult.diceRolls.join('+')}${damageResult.modifier ? `+${damageResult.modifier}` : ''} = ${damageResult.total}` : ''}`,
+                                  }]);
+                                  triggerCombatAdvance(`Cast ${spell.name}${slotNote}`, {
+                                    type: 'spell_attack', spellName: spell.name, slotLevel: castSlot,
+                                    attackRoll: attackResult, damage: damageResult, targetName: targetEnemy.name, hit: isHit, concentration,
+                                  });
+                                  return;
+                                }
+
+                                // Saving throw: the target rolls against the caster's DC.
+                                const dc = rulesSpellSaveDC(caster);
+                                const saveAbility = resolution.save || 'dexterity';
+                                const saveBonus = Number(targetEnemy.saves?.[saveAbility] ?? targetEnemy.saveBonus ?? 0) || 0;
+                                const saveRoll = Math.floor(Math.random() * 20) + 1;
+                                const saveTotal = saveRoll + saveBonus;
+                                const saved = saveTotal >= dc;
+                                const halfOnSave = /half as much|half damage|half the damage/i.test(spell.description || '');
+                                const rolled = rollExpr(dice!);
+                                const total = saved ? (halfOnSave ? Math.floor(rolled.total / 2) : 0) : rolled.total;
+                                const damageResult: SpellDamageResult = { ...rolled, total };
+                                const saveLabel = saveAbility.charAt(0).toUpperCase() + saveAbility.slice(1);
+                                setDetailedCombatLogs(prev => [...prev, {
+                                  attacker: name, attackerType: 'player', target: targetEnemy.name, targetType: 'enemy',
+                                  isHit: total > 0, damage: total > 0 ? damageResult : null,
+                                  description: saved
+                                    ? `${name} casts ${spell.name}${slotNote}. ${targetEnemy.name} resists${halfOnSave ? `, taking ${total} ${damageType} damage` : ' the effect'}.`
+                                    : `${name} casts ${spell.name}${slotNote}! ${targetEnemy.name} fails to resist and takes ${total} ${damageType} damage.`,
+                                  mechanicsBreakdown: `${saveLabel} save: d20(${saveRoll})${saveBonus ? ` + ${saveBonus}` : ''} = ${saveTotal} vs DC ${dc}: ${saved ? 'saved' : 'failed'}. Damage ${dice}: ${rolled.diceRolls.join('+')} = ${rolled.total}${saved ? (halfOnSave ? `, halved to ${total}` : ', none on a save') : ''}`,
+                                }]);
+                                triggerCombatAdvance(`Cast ${spell.name}${slotNote}`, {
+                                  type: 'spell_save', spellName: spell.name, slotLevel: castSlot,
+                                  damage: total > 0 ? damageResult : undefined, hit: total > 0, targetName: targetEnemy.name,
+                                  saveDC: dc, saveType: saveAbility, saveRoll: saveTotal, saved, concentration,
+                                });
                               }}
                             />
                           </div>
@@ -7719,34 +7763,39 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                     )}
                   </div>
                   <span className={`px-2 py-1 rounded text-sm font-bold ${
-                    log.attackRoll.isCritical 
+                    log.attackRoll?.isCritical 
                       ? 'bg-yellow-400 text-yellow-900' 
-                      : log.attackRoll.isCriticalMiss 
+                      : log.attackRoll?.isCriticalMiss 
                       ? 'bg-gray-400 text-gray-900'
                       : log.isHit 
                       ? 'bg-green-500 text-white' 
                       : 'bg-gray-300 text-gray-700'
                   }`}>
-                    {log.attackRoll.isCritical ? '🎯 CRITICAL!' : log.attackRoll.isCriticalMiss ? '❌ FUMBLE!' : log.isHit ? '✓ HIT' : '✗ MISS'}
+                    {log.attackRoll?.isCritical ? '🎯 CRITICAL!' : log.attackRoll?.isCriticalMiss ? '❌ FUMBLE!' : log.isHit ? '✓ HIT' : log.attackRoll ? '✗ MISS' : '✗ RESISTED'}
                   </span>
                 </div>
                 
+                {/* No attack roll: a saving throw or an automatic hit, explained in words */}
+                {!log.attackRoll && (
+                  <div className="bg-white dark:bg-gray-800 p-3 rounded-md mb-2 font-mono text-sm">{log.mechanicsBreakdown}</div>
+                )}
                 {/* Attack Roll Breakdown */}
+                {log.attackRoll && (() => { const attackRoll = log.attackRoll; return (
                 <div className="bg-white dark:bg-gray-800 p-3 rounded-md mb-2 font-mono text-sm">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-gray-500">Attack Roll:</span>
                     <span className={`px-2 py-0.5 rounded font-bold ${
-                      log.attackRoll.roll === 20 ? 'bg-yellow-200 text-yellow-800' : 
-                      log.attackRoll.roll === 1 ? 'bg-red-200 text-red-800' : 'bg-blue-100 text-blue-800'
+                      attackRoll.roll === 20 ? 'bg-yellow-200 text-yellow-800' : 
+                      attackRoll.roll === 1 ? 'bg-red-200 text-red-800' : 'bg-blue-100 text-blue-800'
                     }`}>
-                      d20({log.attackRoll.roll})
+                      d20({attackRoll.roll})
                     </span>
                     <span>+</span>
                     <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded">
-                      {log.attackRoll.modifier} modifier
+                      {attackRoll.modifier} modifier
                     </span>
                     <span>=</span>
-                    <span className="font-bold text-lg">{log.attackRoll.total}</span>
+                    <span className="font-bold text-lg">{attackRoll.total}</span>
                     <span className="text-gray-500">vs</span>
                     <span className="bg-gray-200 text-gray-800 px-2 py-0.5 rounded font-bold">
                       AC {log.targetAC}
@@ -7755,16 +7804,17 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                   
                   {/* D&D Rule Explanation */}
                   <div className="text-xs text-gray-500 mt-1 italic">
-                    {log.attackRoll.isCritical 
+                    {attackRoll.isCritical 
                       ? "Natural 20! Critical hit automatically succeeds and doubles damage dice."
-                      : log.attackRoll.isCriticalMiss 
+                      : attackRoll.isCriticalMiss 
                       ? "Natural 1! Critical miss automatically fails regardless of bonuses."
                       : log.isHit 
-                      ? `Total (${log.attackRoll.total}) ≥ Target AC (${log.targetAC}) = Hit!`
-                      : `Total (${log.attackRoll.total}) < Target AC (${log.targetAC}) = Miss`
+                      ? `Total (${attackRoll.total}) ≥ Target AC (${log.targetAC}) = Hit!`
+                      : `Total (${attackRoll.total}) < Target AC (${log.targetAC}) = Miss`
                     }
                   </div>
                 </div>
+                ); })()}
                 
                 {/* Damage Breakdown (if hit) */}
                 {log.isHit && log.damage && (

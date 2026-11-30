@@ -40,6 +40,10 @@ const WEAPON_READY_RE =
 const OFFENSIVE_CAST_RE =
   /\bcast(s|ing)?\b[^.!?]{0,40}\b(at|on|against|toward|towards)\b\s+(the\s+|that\s+|him|her|them|it)/i;
 
+// Spells cast "on" someone that help rather than hurt: casting one isn't an attack.
+const HELPFUL_SPELL_RE =
+  /\b(cure wounds|healing word|mass healing word|mass cure wounds|prayer of healing|bless|shield of faith|mage armor|guidance|resistance|aid|heroism|sanctuary|protection from (evil and good|poison)|longstrider|lesser restoration|greater restoration|spare the dying|false life|barkskin|enhance ability|revivify|feather fall|jump|darkvision|see invisibility|invisibility|haste|fly|stoneskin|freedom of movement|death ward|light|mending|goodberry|detect magic|identify)\b/i;
+
 // Phrases that look aggressive but are explicitly NOT an attack — the player is
 // posturing, negotiating, or describing something they are choosing not to do.
 const NEGATION_RE =
@@ -69,7 +73,7 @@ export function detectAttackIntent(action: string): AttackIntent {
 
   const hasAttackVerb = ATTACK_VERB_RE.test(text);
   const hasWeaponReady = WEAPON_READY_RE.test(text);
-  const hasOffensiveCast = OFFENSIVE_CAST_RE.test(text);
+  const hasOffensiveCast = OFFENSIVE_CAST_RE.test(text) && !HELPFUL_SPELL_RE.test(text);
 
   if (!hasAttackVerb && !hasWeaponReady && !hasOffensiveCast) {
     return { isAttack: false };
