@@ -13,7 +13,7 @@ import { storage } from "../../storage";
 import { userRulesSeen, type Character } from "@shared/schema";
 import { ENGAGEMENT_FLAGS, PACINGS, allFlagsOn, globalFlags, resolveFlags, resolvePacing } from "@shared/engagementFlags";
 import { isStaff } from "../../auth";
-import { LESSONS, learningProgress, lessonById } from "@shared/rules/learningPath";
+import { learningProgress, lessonById, lessonsFor, type Track } from "@shared/rules/learningPath";
 import { reputationOf } from "@shared/ledger";
 import { rulesSeenFor } from "../rules/rulesSeen";
 import { loadLedger } from "../ledger/store";
@@ -76,10 +76,13 @@ export function registerBetweenRoutes(app: Express) {
     const rows = await rulesSeenFor(userId);
     const seen = new Set(rows.filter((r) => !r.ruleId.startsWith(SKIP_PREFIX)).map((r) => r.ruleId));
     const skipped = new Set(rows.filter((r) => r.ruleId.startsWith(SKIP_PREFIX)).map((r) => r.ruleId.slice(SKIP_PREFIX.length)));
-    const progress = learningProgress(seen, skipped);
+    const track: Track = req.query.track === "magic" ? "magic" : "core";
+    const lessons = lessonsFor(track);
+    const progress = learningProgress(seen, skipped, lessons);
     res.json({
+      track,
       learned: progress.filter((p) => p.learned).length,
-      total: LESSONS.length,
+      total: lessons.length,
       lessons: progress.map((p) => ({
         id: p.lesson.id,
         title: p.lesson.title,
@@ -87,6 +90,9 @@ export function registerBetweenRoutes(app: Express) {
         minutes: p.lesson.minutes,
         state: p.state,
         skipped: skipped.has(p.lesson.id),
+        classes: p.lesson.classes ?? null,
+        minLevel: p.lesson.minLevel ?? 1,
+        rules: p.lesson.ruleIds,
         // POST this to /api/campaigns (with a characterId) to start the lesson one-shot.
         campaign: {
           title: `Lesson: ${p.lesson.title}`,

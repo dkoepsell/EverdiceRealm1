@@ -1619,6 +1619,17 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
         sessionNumber: data?.sessionNumber,
       }, { campaignId: campaign.id });
 
+      // A concentrating caster who took damage rolled to keep the spell.
+      if (data?.concentrationCheck) {
+        const cc = data.concentrationCheck;
+        toast({
+          title: cc.kept ? `${cc.spell} holds` : `${cc.spell} ends`,
+          description: cc.autoLost
+            ? cc.autoLost
+            : `Concentration save: d20(${cc.roll}) ${cc.bonus >= 0 ? "+" : "-"} ${Math.abs(cc.bonus)} = ${cc.total} vs DC ${cc.dc} (10 or half the ${cc.damage} damage, whichever is higher).`,
+          variant: cc.kept ? undefined : "destructive",
+        });
+      }
       // Spells in the story are settled by the rules: say what it cost, or
       // why it couldn't happen, and refresh the slot and spellbook views.
       if (data?.spellCast) {

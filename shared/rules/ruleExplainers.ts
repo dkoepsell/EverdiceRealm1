@@ -128,6 +128,46 @@ export const RULE_EXPLAINERS: Record<string, RuleExplainer> = {
     name: "Death saving throws",
     body: "At 0 hit points you fall unconscious and make a death saving throw at the start of each of your turns: 10 or higher is a success, below 10 a failure. Three successes and you stabilize; three failures and you die. A natural 20 means you regain 1 hit point; a natural 1 counts as two failures.",
   },
+  spell_slots: {
+    id: "spell_slots",
+    name: "Spell slots",
+    body: "Casting a spell of 1st level or higher spends a spell slot of that level or higher. Your class and level decide how many slots you have of each level, and they all come back when you finish a long rest (a Warlock's Pact Magic slots come back on a short rest too). Slots are the caster's real resource: spending one now means not having it for the next fight.",
+  },
+  cantrips: {
+    id: "cantrips",
+    name: "Cantrips",
+    body: "Cantrips are 0-level spells you can cast as often as you like, with no slot. They grow with you: damage cantrips like Fire Bolt roll an extra die at character levels 5, 11 and 17. A good cantrip is what a caster does on the turns they choose to save their slots.",
+  },
+  spell_attack: {
+    id: "spell_attack",
+    name: "Spell attack rolls",
+    body: "Some spells ask you to hit, like a weapon: roll a d20 and add your spell attack bonus (your proficiency bonus + your spellcasting ability modifier). Meet or beat the target's Armor Class to hit. A natural 20 is a critical hit and doubles the spell's damage dice. Attack spells are best against lightly armored foes.",
+  },
+  spell_save_dc: {
+    id: "spell_save_dc",
+    name: "Spell save DC",
+    body: "Other spells make the target resist instead: it rolls a saving throw against your spell save DC, which is 8 + your proficiency bonus + your spellcasting ability modifier. The spell names the save (Dexterity to dodge a blast, Wisdom to shake off a charm). Save spells ignore Armor Class, so they shine against heavily armored foes with a weak save.",
+  },
+  upcasting: {
+    id: "upcasting",
+    name: "Casting at a higher level",
+    body: "You can cast a spell using a slot higher than its level. Many spells say what that adds under \"At Higher Levels\": more damage dice, more darts, more targets. Upcasting is a choice: a bigger effect now, or the higher slot saved for a spell that needs it.",
+  },
+  prepared_spells: {
+    id: "prepared_spells",
+    name: "Preparing spells",
+    body: "Clerics, Druids, Paladins and Wizards prepare spells. After a long rest you choose a list of spells you can cast that day: your spellcasting modifier + your level (half your level for a Paladin), at least one. Clerics, Druids and Paladins choose from their whole class list; Wizards choose from the spells in their spellbook. Preparing a spell doesn't spend slots, it decides which spells your slots can power.",
+  },
+  known_spells: {
+    id: "known_spells",
+    name: "Spells known",
+    body: "Bards, Rangers, Sorcerers and Warlocks know a fixed number of spells and can cast any of them without preparing. They learn new spells as they level up, and can swap one known spell for another each time they gain a level. Fewer options than a preparer, but always ready.",
+  },
+  ritual_casting: {
+    id: "ritual_casting",
+    name: "Ritual casting",
+    body: "A spell with the ritual tag can be cast as a ritual: it takes 10 minutes longer and uses no spell slot. Wizards, Clerics, Druids and Bards have this feature (Clerics and Druids need the spell prepared). Rituals are how casters use utility magic like Detect Magic or Identify without spending their combat slots.",
+  },
   exhaustion: {
     id: "exhaustion",
     name: "Exhaustion",

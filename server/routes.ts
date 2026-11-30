@@ -4,7 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { storage } from "./storage";
 import { buildTurnState, buildSpotlightDirective, type TurnState } from "./lib/turnOrder";
 import { describeRollForNarrator, isAttackRoll, rollSucceeded } from "./lib/rollNarration";
-import { resolveStoryCast, castFromPanel, turnTagFor, castPromptLine, casterSheetLine, nextConcentration, castSummary } from "./play/storyCasting";
+import { resolveStoryCast, castFromPanel, turnTagFor, castPromptLine, casterSheetLine, nextConcentration, castSummary, turnSpellRules, concentrationCheck, concentrationDetail, withoutConcentration, type ConcentrationCheck, type ConcentrationMap } from "./play/storyCasting";
 import { ensureCombatForAttack, attackIntentDirective } from "./lib/combatEntry";
 import { scenesInFinalChapter, streamFinaleDirective } from "./lib/finale";
 import { cleanChoices } from "./lib/choiceHygiene";
@@ -7144,12 +7144,14 @@ Return your response as a JSON object with these fields:
       }
       
       const { ruleLearn, startsPrepared } = await import("./play/spellbook");
+      const { spellLimits } = await import("@shared/rules/spellcasting");
       const known = await storage.getCharacterSpells(characterId);
       const ruling = ruleLearn(character, spell, known, source);
       if (!ruling.ok) {
         return res.status(400).json({ message: ruling.message, rule: ruling.rule });
       }
       
+      void recordRulesFired(req.user.id, [{ id: spellLimits(character).style === "known" ? "known_spells" : "prepared_spells" }]);
       const characterSpell = await storage.learnSpell({
         characterId,
         spellId,
@@ -7186,6 +7188,8 @@ Return your response as a JSON object with these fields:
       if (!ruling.ok) return res.status(400).json({ message: ruling.message, rule: ruling.rule });
       
       const updated = await storage.prepareSpell(characterId, spellId, prepared);
+      // Choosing the day's spells is the rule in action.
+      void recordRulesFired(req.user.id, [{ id: "prepared_spells" }]);
       if (!updated) {
         return res.status(404).json({ message: "Character spell not found" });
       }
@@ -7301,6 +7305,33 @@ Return your response as a JSON object with these fields:
     }
   });
   
+  // The caster's numbers and where they come from, for "How your magic works".
+  app.get("/api/characters/:characterId/spellcasting", async (req, res) => {
+    try {
+      const character = await storage.getCharacter(parseInt(req.params.characterId));
+      if (!character) return res.status(404).json({ message: "Character not found" });
+      const r = await import("@shared/rules/spellcasting");
+      const info = r.casterInfo(character.class);
+      if (!info) return res.json({ caster: false });
+      res.json({
+        caster: true,
+        canCast: r.isCaster(character),
+        ability: info.ability,
+        abilityScore: (character as any)[info.ability] ?? 10,
+        abilityMod: r.castingMod(character),
+        proficiency: r.proficiencyBonus(character.level ?? 1),
+        attackBonus: r.spellAttackBonus(character),
+        saveDC: r.spellSaveDC(character),
+        kind: info.kind,
+        limits: r.spellLimits(character),
+        ritualCaster: ["wizard", "cleric", "druid", "bard"].includes((character.class ?? "").toLowerCase()),
+      });
+    } catch (error) {
+      console.error("Error computing spellcasting:", error);
+      res.status(500).json({ message: "Failed to compute spellcasting" });
+    }
+  });
+
   // Get available spells for a character's class and level
   app.get("/api/characters/:characterId/available-spells", async (req, res) => {
     try {
@@ -22247,7 +22278,8 @@ ${cachedNarrative}
         await applyDepartures(turnCompanions, applied.events);
       }
       if (ledgerMerge) await saveLedger(campaignId, ledgerMerge.ledger);
-      const rulesFiredThisTurn = turnFlags.rulesUnderneath ? await recordRulesFired(req.user.id, turnMechanics.fired) : [];
+      const turnSpellFired = await turnSpellRules(storyCast, clientRollResult, playerCharacter);
+      const rulesFiredThisTurn = turnFlags.rulesUnderneath ? await recordRulesFired(req.user.id, [...turnMechanics.fired, ...turnSpellFired]) : [];
       // Persist this turn's mechanics so a reload shows the same chips and panels.
       (mergedStoryState as any).turnNotes = {
         beat: turnFlags.beats ? playedBeat : null,
@@ -22526,6 +22558,7 @@ ${cachedNarrative}
 
       // Apply XP, items, skill progress, and combat damage to character if there's a participant
       let characterProgression = null;
+      let concentrationResult: (ConcentrationCheck & { rule?: any }) | null = null;
       // participants already fetched earlier for character info
       if (participants && participants.length > 0) {
         // Attacks, enemy damage, and XP all resolve against this character. Using
@@ -23074,6 +23107,25 @@ ${cachedNarrative}
               statusChange = "unconscious";
               deathSaveSuccesses = 0;
               deathSaveFailures = 0;
+            }
+          }
+          // Concentration: damage this turn calls for a Constitution save.
+          {
+            const hpLost = Math.max(0, (character.hitPoints ?? 0) - newHitPoints);
+            const concMap = (mergedStoryState as any).concentration as ConcentrationMap | undefined;
+            const check = concentrationCheck(character, hpLost, newHitPoints, concMap);
+            if (check) {
+              const fired = turnFlags.rulesUnderneath ? await recordRulesFired(req.user.id, [{ id: "concentration", detail: concentrationDetail(check) }]) : [];
+              concentrationResult = { ...check, rule: fired[0] ?? null };
+              if (!check.kept) {
+                (mergedStoryState as any).concentration = withoutConcentration(concMap, character.id);
+                if (updatedSession?.sessionNumber != null) {
+                  await storage.updateSessionStoryState(campaignId, updatedSession.sessionNumber, {
+                    ...((updatedSession.storyState as any) ?? {}),
+                    concentration: (mergedStoryState as any).concentration,
+                  });
+                }
+              }
             }
           }
           // Update skill progression
@@ -24889,6 +24941,7 @@ Respond with JSON:
         ...(sessionAdvanced && newSessionData ? newSessionData : updatedSession),
         progression: characterProgression,
         spellCast: castSummary(storyCast),
+        concentrationCheck: concentrationResult,
         newSideQuest,
         dungeonMapData: updatedMapData,
         dungeonMapId: updatedMapId,

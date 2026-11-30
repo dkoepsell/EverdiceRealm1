@@ -1,3 +1,4 @@
+import { MagicTrackCard } from "@/components/play/MagicTrackCard";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { HomeScreen } from "@/components/play/HomeScreen";
 import { useLocation } from "wouter";
@@ -372,6 +373,7 @@ export default function Dashboard() {
             characterId={characters[0]?.id ?? null}
             onStarted={(id) => setSelectedCampaignId(id)}
           />
+          <MagicTrackCard onStarted={(id) => setSelectedCampaignId(id)} />
         </div>
       )}
 
