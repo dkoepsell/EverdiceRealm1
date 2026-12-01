@@ -18,7 +18,9 @@ export type SfxName =
   | "victory"
   | "defeat"
   | "reward"
-  | "narrate";
+  | "narrate"
+  | "turnPass"
+  | "yourTurn";
 
 type Synth = (ctx: AudioContext, out: AudioNode) => void;
 
@@ -168,5 +170,24 @@ export const SFX_SYNTHS: Record<SfxName, Synth> = {
   // Subtle page-turn cue when fresh narration arrives.
   narrate: (ctx, out) => {
     noise(ctx, out, { dur: 0.25, peak: 0.07, type: "highpass", freq: 3000, start: ctx.currentTime });
+  },
+
+  // The turn moved to another party member: a soft two-note wood-and-bell
+  // "next" cue, noticeable without demanding attention.
+  turnPass: (ctx, out) => {
+    const t = ctx.currentTime;
+    noise(ctx, out, { dur: 0.04, peak: 0.12, type: "bandpass", freq: 1100, q: 2, start: t });
+    tone(ctx, out, { freq: 587.33, type: "sine", peak: 0.16, attack: 0.006, decay: 0.32, start: t + 0.01 });
+    tone(ctx, out, { freq: 783.99, type: "sine", peak: 0.14, attack: 0.006, decay: 0.45, start: t + 0.15 });
+  },
+
+  // It's your turn: a brighter rising bell call, meant to be heard from
+  // another tab or across the room.
+  yourTurn: (ctx, out) => {
+    const t = ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      tone(ctx, out, { freq, type: "triangle", peak: 0.3, attack: 0.006, decay: 0.55, start: t + i * 0.11 });
+      tone(ctx, out, { freq: freq * 2, type: "sine", peak: 0.07, attack: 0.006, decay: 0.35, start: t + i * 0.11 });
+    });
   },
 };

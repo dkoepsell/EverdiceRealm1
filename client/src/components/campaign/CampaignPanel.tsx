@@ -1,3 +1,4 @@
+import { useTurnChime } from "@/hooks/use-turn-chime";
 import { HealthStrip } from "@/components/play/HealthStrip";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { LevelUpButton } from "@/components/character/LevelUpDialog";
@@ -556,6 +557,8 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
   // Combat's own initiative order — set from the encounter's combatant list.
   const [isMyTurn, setIsMyTurn] = useState(true);
   const [currentTurnName, setCurrentTurnName] = useState<string | null>(null);
+  // Combat initiative: chime when the turn moves to another combatant.
+  useTurnChime(currentTurnName, isMyTurn, currentTurnName);
   // The campaign-level rotation, which governs ordinary (out-of-combat) play in
   // a multiplayer party. Solo tables and free-for-all parties report enforced:false.
   const { turn: campaignTurn } = useCampaignTurn(campaign.id);
