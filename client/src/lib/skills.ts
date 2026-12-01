@@ -11,6 +11,9 @@ export const SKILL_ABILITY_MAP: Record<string, string> = {
   dexterity: 'dexterity',
   thieves_tools: 'dexterity',
   
+  // Constitution has no skills, but a plain Constitution check uses it.
+  constitution: 'constitution',
+
   // Intelligence-based
   arcana: 'intelligence',
   history: 'intelligence',
