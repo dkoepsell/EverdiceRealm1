@@ -132,6 +132,7 @@ import {
   characterBounties,
 } from "@shared/schema";
 import { mergeOnboardingState, parseOnboardingState } from "@shared/onboarding";
+import { assignRolledScores, defaultSkillProficiencies } from "@shared/rules/proficiencies";
 import { setupAuth, isAuthenticated, requireAdmin, requireStaff, isStaff, getSessionMiddleware } from "./auth";
 import { generateCampaign, CampaignGenerationRequest } from "./lib/openai";
 import { generateCharacterPortrait, generateCharacterBackground } from "./lib/characterImageGenerator";
@@ -2149,14 +2150,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return rolls[1] + rolls[2] + rolls[3];
       };
 
-      const stats = {
-        strength: rollStat(),
-        dexterity: rollStat(),
-        constitution: rollStat(),
-        intelligence: rollStat(),
-        wisdom: rollStat(),
-        charisma: rollStat()
-      };
+      // 4d6-drop-lowest six times, best rolls where the class needs them (PHB "Quick Build").
+      const stats = assignRolledScores(charClass, [1, 2, 3, 4, 5, 6].map(() => rollStat()));
 
       const conMod = Math.floor((stats.constitution - 10) / 2);
       const hitDice: Record<string, number> = {
@@ -2211,6 +2206,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         equippedWeapon: weapon,
         equippedArmor: armor,
         proficiencyBonus: 2,
+        skills: defaultSkillProficiencies({ class: charClass, background: "Adventurer", race, ...stats }),
       };
 
       // Preview: hand back the rolled character without saving it, so the
