@@ -1,5 +1,6 @@
 import { Clock, Users, ArrowRight, Hourglass, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useTurnChime } from '@/hooks/use-turn-chime';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -55,6 +56,8 @@ export default function TurnBanner({ campaignId, hidden }: TurnBannerProps) {
     passTurn,
     claimTurn,
   } = useCampaignTurn(campaignId, { enabled: !hidden });
+  // Sound when the turn passes around the table (and a bell when it's yours).
+  useTurnChime(turn?.enforced ? (turn.currentPlayer?.userId ?? null) : null, !!turn?.isYourTurn, seatLabel(turn?.currentPlayer));
 
   if (hidden || !turn?.enforced) return null;
 

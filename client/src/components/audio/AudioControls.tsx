@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { Volume2, VolumeX, Music2, Swords, Mic, Square, Zap } from "lucide-react";
+import { Volume2, VolumeX, Music2, Swords, Mic, Square, Zap, Bell } from "lucide-react";
 import { ReactNode, useState } from "react";
+import { turnChimeEnabled, setTurnChimeEnabled } from "@/hooks/use-turn-chime";
 
 /**
  * "Reduce graphics effects" preference. Disables GPU-expensive backdrop/blur effects
@@ -72,6 +73,7 @@ function VolumeRow({
 export default function AudioControls() {
   const audio = useAudio();
   const [reduceFx, setReduceFx] = useReduceFx();
+  const [turnChime, setTurnChime] = useState(turnChimeEnabled);
   const silent = audio.muted || audio.master === 0;
   const TriggerIcon = silent ? VolumeX : Volume2;
 
@@ -134,6 +136,18 @@ export default function AudioControls() {
             <span>Narrate story aloud</span>
           </label>
           <Switch id="auto-narrate" checked={audio.autoNarrate} onCheckedChange={audio.setAutoNarrate} />
+        </div>
+
+        <div className="flex items-center justify-between border-t pt-3">
+          <label htmlFor="turn-chime" className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Bell className="h-4 w-4 shrink-0" />
+            <span>Turn sounds</span>
+          </label>
+          <div className="flex items-center gap-1.5">
+            <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" disabled={audio.muted} onClick={() => audio.playSfx("turnPass")} title="Another player's turn">Next</Button>
+            <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" disabled={audio.muted} onClick={() => audio.playSfx("yourTurn")} title="Your turn">Yours</Button>
+            <Switch id="turn-chime" checked={turnChime} onCheckedChange={(v) => { setTurnChime(v); setTurnChimeEnabled(v); if (v) audio.playSfx("turnPass"); }} />
+          </div>
         </div>
 
         <div className="flex items-center justify-between border-t pt-3">
