@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { storage } from "./storage";
 import { buildTurnState, buildSpotlightDirective, type TurnState } from "./lib/turnOrder";
 import { describeRollForNarrator, isAttackRoll, rollSucceeded } from "./lib/rollNarration";
+import { resolveStoryPotion, potionPromptLine, vitalsLine } from "./play/storyHealing";
 import { resolveStoryCast, castFromPanel, turnTagFor, castPromptLine, casterSheetLine, nextConcentration, castSummary, turnSpellRules, concentrationCheck, concentrationDetail, withoutConcentration, type ConcentrationCheck, type ConcentrationMap } from "./play/storyCasting";
 import { ensureCombatForAttack, attackIntentDirective } from "./lib/combatEntry";
 import { scenesInFinalChapter, streamFinaleDirective } from "./lib/finale";
@@ -1991,7 +1992,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       // Add starter consumables including resurrection scrolls
       const starterConsumables = [
-        { name: "Healing Potion", quantity: 2, type: "healing", effect: "Restores 2d4+2 HP", healDice: "2d4", healBonus: 2 },
+        { name: "Healing Potion", quantity: 3, type: "healing", effect: "Restores 2d4+2 HP", healDice: "2d4", healBonus: 2 },
         { name: "Scroll of Revivify", quantity: 2, type: "utility", effect: "Resurrects a dead character" },
         { name: "Antitoxin", quantity: 1, type: "utility", effect: "Advantage on poison saves for 1 hour" }
       ];
@@ -2182,7 +2183,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const consumables = [
-        { name: "Healing Potion", quantity: 2, type: "healing", effect: "Restores 2d4+2 HP", healDice: "2d4", healBonus: 2 },
+        { name: "Healing Potion", quantity: 3, type: "healing", effect: "Restores 2d4+2 HP", healDice: "2d4", healBonus: 2 },
         { name: "Scroll of Revivify", quantity: 2, type: "utility", effect: "Resurrects a dead character" },
         { name: "Antitoxin", quantity: 1, type: "utility", effect: "Advantage on poison saves for 1 hour" }
       ];
@@ -4552,7 +4553,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/characters/:id/consumables/add", async (req, res) => {
+  app.post("/api/characters/:id/consumables/add", isAuthenticated, async (req: any, res) => {
     try {
       const id = parseInt(req.params.id);
       const { name, quantity = 1 } = req.body;
@@ -4564,6 +4565,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const character = await storage.getCharacter(id);
       if (!character) {
         return res.status(404).json({ message: "Character not found" });
+      }
+      if (character.userId !== req.user.id) {
+        return res.status(403).json({ message: "Not your character" });
       }
       
       // Get the consumable info including price
@@ -4650,7 +4654,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return total;
   }
 
-  app.post("/api/characters/:id/consumables/use", async (req, res) => {
+  app.post("/api/characters/:id/consumables/use", isAuthenticated, async (req: any, res) => {
     try {
       const id = parseInt(req.params.id);
       const { name } = req.body;
@@ -4662,6 +4666,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const character = await storage.getCharacter(id);
       if (!character) {
         return res.status(404).json({ message: "Character not found" });
+      }
+      if (character.userId !== req.user.id) {
+        return res.status(403).json({ message: "Not your character" });
       }
       
       if (character.status === "dead") {
@@ -18372,6 +18379,15 @@ Do not ignore this result. Build the entire next scene around this outcome.`;
         const castChar = await storage.getCharacter(storyCast.characterId);
         attackIntentInfo = `${castPromptLine(storyCast, castChar)}${attackIntentInfo}`;
       }
+      // "I drink my healing potion": the game drinks it (once per turn, shared
+      // with the stream pass) and the narrator is told the numbers.
+      // A potion drunk from the combat panel was already resolved there.
+      const storyPotion = clientRollResult?.type === 'class_turn' ? null : await resolveStoryPotion(
+        await storage.getCharacter(actingCharacterId ?? participants?.[0]?.characterId),
+        String(choice ?? ''),
+        turnTagFor(currentSession),
+      );
+      if (storyPotion) attackIntentInfo = `${potionPromptLine(storyPotion, !!(currentSession.storyState as any)?.inCombat)}${attackIntentInfo}`;
 
       // Get current quests from story state
       const currentQuests = (currentSession.storyState as any)?.activeQuests || [];
@@ -18419,7 +18435,7 @@ PLAYER CHARACTER:
 - Currency: ${gold} gp, ${silver} sp, ${copper} cp${turnFlags.levelUps ? (() => {
   const line = featuresPromptLine(character.class, character.level || 1, character.subclass, parseFeatureState(character.features));
   return line ? `\n- ${line}\n  (Offer choices that use these when the fiction fits, e.g. a bonus-action Dash/Hide for Cunning Action. Never invent uses beyond the counts shown.)` : '';
-})() : ''}${await (async () => { const sheet = await casterSheetLine(character, (currentSession.storyState as any)?.concentration); return sheet ? `\n${sheet}` : ''; })()}
+})() : ''}${await (async () => { const sheet = await casterSheetLine(character, (currentSession.storyState as any)?.concentration); return sheet ? `\n${sheet}` : ''; })()}${vitalsLine(character, !!(currentSession.storyState as any)?.inCombat)}
 
 IMPORTANT CHARACTER STATUS:
 ${character.status === 'dead' ? '⚠️ THIS CHARACTER IS DEAD - They cannot take actions, speak, or participate in the adventure. The adventure should focus on their death and its consequences.' : 
@@ -24942,6 +24958,7 @@ Respond with JSON:
         progression: characterProgression,
         spellCast: castSummary(storyCast),
         concentrationCheck: concentrationResult,
+        potion: storyPotion,
         newSideQuest,
         dungeonMapData: updatedMapData,
         dungeonMapId: updatedMapId,
@@ -25236,12 +25253,14 @@ Respond with JSON:
           playerCharInfo = `\nPlayer Character: ${pc.name} (Level ${pc.level || 1} ${pc.class || "Fighter"}, HP ${pc.hitPoints || 0}/${pc.maxHitPoints || 1}, AC ${pc.armorClass || 10}, Status: ${pc.status || 'conscious'})`;
           const sheet = await casterSheetLine(pc, storyState.concentration);
           if (sheet) playerCharInfo += `\n${sheet}`;
+          playerCharInfo += vitalsLine(pc, !!storyState.inCombat);
         }
       }
       // A spell in the player's action is settled by the rules (shared with the
       // concurrent /advance-story pass, so the slot is spent once).
       const streamCast = castFromPanel(clientRollResult) ? null : await resolveStoryCast(streamActor, String(choice ?? ''), storyState.concentration, turnTagFor(await storage.getCurrentSession(campaignId)));
-      const streamCastLine = castPromptLine(streamCast, streamActor);
+      const streamCastLine = castPromptLine(streamCast, streamActor)
+        + potionPromptLine(clientRollResult?.type === 'class_turn' ? null : await resolveStoryPotion(streamActor, String(choice ?? ''), turnTagFor(await storage.getCurrentSession(campaignId))), !!storyState.inCombat);
 
       let combatContext = "";
       if (inCombat && storyState.combatants?.length > 0) {

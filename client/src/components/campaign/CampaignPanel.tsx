@@ -1,3 +1,4 @@
+import { HealthStrip } from "@/components/play/HealthStrip";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { LevelUpButton } from "@/components/character/LevelUpDialog";
 import { RollDialog, type ServerRollResult } from "@/components/play/RollDialog";
@@ -1619,6 +1620,19 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
         sessionNumber: data?.sessionNumber,
       }, { campaignId: campaign.id });
 
+      // A potion drunk in the story: the game rolled it, show the numbers.
+      if (data?.potion) {
+        const pt = data.potion;
+        toast(pt.ok ? {
+          title: `${pt.potion}: +${pt.healed} HP`,
+          description: `${pt.dice} rolled ${(pt.rolls ?? []).join("+")}. Now ${pt.hpAfter}/${pt.maxHp} HP. ${pt.left ? `${pt.left} left.` : "That was your last potion."}`,
+        } : {
+          title: "No potion drunk",
+          description: [pt.reason, pt.rule].filter(Boolean).join(" "),
+          variant: "destructive",
+        });
+        queryClient.invalidateQueries({ queryKey: ['/api/characters'] });
+      }
       // A concentrating caster who took damage rolled to keep the spell.
       if (data?.concentrationCheck) {
         const cc = data.concentrationCheck;
@@ -3381,6 +3395,8 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
   // carries the hit and damage; the turn routes apply it once.
   const submitClassTurn = (actionText: string, r: ClassTurnResult) => {
     queryClient.invalidateQueries({ queryKey: [`/api/campaigns/${campaign.id}/participants`] });
+    // A potion or Second Wind changed HP and inventory already.
+    queryClient.invalidateQueries({ queryKey: ['/api/characters'] });
     setLastChosenAction(actionText);
     setStoryPhase('commit');
     setRevealText("");
@@ -4393,6 +4409,9 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                             )}
                             
                             {engagementFlags.ledger && <div className="xl:hidden"><HereNow campaignId={campaign.id} /></div>}
+                            {!parsedStoryState?.inCombat && activeCharacter && !isAdvancingStory && (
+                              <HealthStrip character={activeCharacter as any} campaignId={campaign.id} />
+                            )}
                             {engagementFlags.classCombat && parsedStoryState?.inCombat && activeCharacter && (() => {
                               const w = weaponProfile((activeCharacter as any).equippedWeapon);
                               const mod = attackAbilityMod(w, activeCharacter.strength || 10, activeCharacter.dexterity || 10, { monk: String(activeCharacter.class).toLowerCase() === 'monk' });
@@ -4962,7 +4981,7 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
 
                         {/* Combat Spells & Magic Items for active character */}
                         {activeCharacter && (
-                          <div className="mt-3">
+                          <div className="mt-3" data-testid="combat-spells">
                             <CombatSpellPanel
                               characterId={activeCharacter.id}
                               characterClass={activeCharacter.class || ''}

@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Swords, Shield, Eye, Footprints, Wind, Sparkles, Heart, Loader2, Skull, Trophy, ChevronDown, ChevronRight, Dices } from "lucide-react";
+import { Swords, Shield, Eye, Footprints, Wind, Sparkles, Heart, Loader2, Skull, Trophy, ChevronDown, ChevronRight, Dices, FlaskConical } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { BehindTheScreen } from "@/components/dm/BehindTheScreen";
@@ -39,6 +39,8 @@ interface Options {
   spells: Array<{ id: string; name: string; level: number; bonusAction: boolean; text: string }>;
   raging: boolean;
   hidden: boolean;
+  /** Healing potions carried (absent on older servers). */
+  potions?: { count: number; name: string | null; dice: string | null };
 }
 interface Response { state: SkirmishView | null; options: Options | null; xpAwarded?: number; payoff?: { text?: string; kind?: string; name?: string } | null; resolution?: unknown; run?: unknown }
 
@@ -244,6 +246,20 @@ export function SkirmishPanel({
                   </div>
                 );
               })}
+              {o.potions && (() => {
+                const bloodied = s.pc.hp * 2 <= s.pc.maxHp;
+                const has = o.potions.count > 0;
+                return (
+                  <Button size="sm" variant={bloodied && has ? "default" : "outline"}
+                    className={`col-span-2 ${bloodied && has ? "bg-rose-700 hover:bg-rose-600 text-white" : "border-rose-600/60 text-rose-200"}`}
+                    disabled={busy || !has || s.pc.hp >= s.pc.maxHp}
+                    title={has ? `Uses your action: ${o.potions.dice} HP. A bonus action like Second Wind still works.` : "No healing potions. Buy them in a town."}
+                    onClick={() => go("potion")} data-testid="skirmish-potion">
+                    <FlaskConical className="h-3.5 w-3.5 mr-1" />
+                    {has ? `Drink a ${o.potions.name} (${o.potions.count} left · ${o.potions.dice} HP)` : "No healing potions"}
+                  </Button>
+                );
+              })()}
               <Button size="sm" variant="outline" className="border-slate-600 text-slate-200" disabled={busy} onClick={() => go("dodge")} title="Attacks against you have disadvantage until your next turn.">
                 <Shield className="h-3.5 w-3.5 mr-1" />Dodge
               </Button>

@@ -9,6 +9,8 @@
  * choice triggered (run.flags.pendingCombat); for Delve, the encounter or boss
  * in the room you're standing in. Fight state lives in the run's `flags`.
  */
+import { potionsOnHand } from "@shared/rules/healing";
+import { consumeOne } from "../storyHealing";
 import type { Express, Request, Response } from "express";
 import { storage } from "../../storage";
 import { resolveFlags } from "@shared/engagementFlags";
@@ -87,6 +89,10 @@ async function options(L: Loaded, s: SkirmishState) {
     ...turnOptions(asCharacter(c), await knownSpellNames(c.id)),
     raging: (s.classCombat.rageRoundsLeft ?? 0) > 0,
     hidden: !!s.classCombat.hidden,
+    potions: (() => {
+      const held = potionsOnHand((c as any).consumables);
+      return { count: held.reduce((a, p) => a + p.quantity, 0), name: held[0]?.kind.name ?? null, dice: held[0] ? `${held[0].dice}+${held[0].bonus}` : null };
+    })(),
   };
 }
 
@@ -246,7 +252,7 @@ export function registerSkirmishRoutes(app: Express) {
       if (!s || s.status !== "active") return res.status(409).json({ error: "You're not in a fight." });
       const b = req.body ?? {};
       const turn: PlayerTurn = {
-        action: ["attack", "dash", "disengage", "dodge", "hide", "spell"].includes(b.action) ? b.action : "attack",
+        action: ["attack", "dash", "disengage", "dodge", "hide", "spell", "potion"].includes(b.action) ? b.action : "attack",
         bonus: typeof b.bonus === "string" ? b.bonus : null,
         targetId: typeof b.targetId === "string" ? b.targetId : null,
         spellId: typeof b.spellId === "string" ? b.spellId : null,
@@ -261,16 +267,19 @@ export function registerSkirmishRoutes(app: Express) {
       const c = L.character;
       const features = parseFeatureState(c.features);
       const slots = await storage.getCharacterSpellSlots(c.id);
-      const r = playerTurn(s, asCharacter(c), turn, { features, slotFree: slotsFreeFn(slots), knownSpells: await knownSpellNames(c.id) });
+      const held = potionsOnHand((c as any).consumables)[0];
+      const potion = held ? { itemName: held.itemName, name: held.kind.name, dice: held.dice, bonus: held.bonus } : null;
+      const r = playerTurn(s, asCharacter(c), turn, { features, slotFree: slotsFreeFn(slots), knownSpells: await knownSpellNames(c.id), potion });
       if (r.error) return res.status(400).json({ error: r.error });
 
       // Persist what the turn spent: feature uses, spell slots, hit points.
       const nextFeatures = features.map((f) =>
         r.effects.featureUses[f.id] && typeof f.usesRemaining === "number" ? { ...f, usesRemaining: Math.max(0, f.usesRemaining - r.effects.featureUses[f.id]) } : f,
       );
-      await storage.updateCharacter(c.id, { features: nextFeatures, hitPoints: r.state.pc.hp } as any);
+      const nextConsumables = r.effects.potionUsed ? consumeOne((c as any).consumables, r.effects.potionUsed) : (c as any).consumables;
+      await storage.updateCharacter(c.id, { features: nextFeatures, hitPoints: r.state.pc.hp, ...(r.effects.potionUsed ? { consumables: nextConsumables } : {}) } as any);
       for (const lvl of r.effects.slotsUsed) await storage.useSpellSlot(c.id, lvl);
-      L.character = { ...c, features: nextFeatures, hitPoints: r.state.pc.hp };
+      L.character = { ...c, features: nextFeatures, hitPoints: r.state.pc.hp, consumables: nextConsumables } as any;
 
       await L.save({ skirmish: r.state });
       const extra = r.state.status !== "active" ? await finish(L, r.state) : {};
