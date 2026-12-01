@@ -17,6 +17,7 @@ import { resolveFlags } from "@shared/engagementFlags";
 import { parseFeatureState } from "@shared/rules/leveling";
 import { availableBonusActions, attacksPerAction, weaponProfile } from "@shared/rules/classActions";
 import { buildEncounter, rateEncounter, adjustedXp, xpForCr, MONSTERS, type MonsterStats, type MonsterTrait } from "@shared/rules/monsters";
+import { DIRECTIONS, type MapTheme, weaponRange, weaponReach } from "@shared/rules/grid";
 import { playerTurn, startSkirmish, turnOptions, type PlayerTurn, type SkirmishCharacter, type SkirmishState, type Surprise } from "./engine";
 import { completeThreadFight, markFallen } from "../wander/service";
 
@@ -87,6 +88,9 @@ async function options(L: Loaded, s: SkirmishState) {
     smiteSlots: ids.includes("divine_smite") ? [1, 2, 3, 4, 5].filter(free) : [],
     slots: [1, 2, 3, 4, 5].filter(free),
     ...turnOptions(asCharacter(c), await knownSpellNames(c.id)),
+    /** Tactical mode: the character's weapon reach and range on the battle map. */
+    reachFt: weaponReach(c.equippedWeapon),
+    range: weaponProfile(c.equippedWeapon).ranged ? weaponRange(c.equippedWeapon) : null,
     raging: (s.classCombat.rageRoundsLeft ?? 0) > 0,
     hidden: !!s.classCombat.hidden,
     potions: (() => {
@@ -126,6 +130,12 @@ function fromDelveBlock(b: any, boss: boolean): MonsterStats {
   };
 }
 
+/** Tactical mode (campaign flag `tacticalGrid`): lay the fight out on a battle map. */
+function tacticalFor(L: Loaded, theme: MapTheme): { seed: number; theme: MapTheme } | null {
+  if (!resolveFlags(L.campaign).tacticalGrid) return null;
+  return { seed: (Date.now() ^ (L.run.id * 2654435761)) >>> 0, theme };
+}
+
 async function buildFight(L: Loaded): Promise<{ state: SkirmishState } | { error: string; status: number }> {
   const c = asCharacter(L.character);
   if (L.mode === "wander") {
@@ -139,6 +149,7 @@ async function buildFight(L: Loaded): Promise<{ state: SkirmishState } | { error
       mode: "wander",
       ref: { source: String(p.source ?? "wander"), threadId: typeof p.threadId === "number" ? p.threadId : undefined },
       character: c, monsters: enc.monsters, surprise, encounterNote: enc.note, rating: enc.rating,
+      tactical: tacticalFor(L, "wilds"),
     });
     return { state };
   }
@@ -160,7 +171,7 @@ async function buildFight(L: Loaded): Promise<{ state: SkirmishState } | { error
   const rating = rateEncounter(adj, c.level);
   const raw = monsters.reduce((s: number, m: MonsterStats) => s + m.xp, 0);
   const note = `${monsters.map((m: MonsterStats) => m.name).join(", ")}: ${raw} XP, ${adj} adjusted. ${/^[aeiou]/.test(rating) ? "An" : "A"} ${rating} fight for a level ${c.level} character on their own.`;
-  const state = startSkirmish({ mode: "delve", ref: { source: node.type, nodeId: node.nodeId }, character: c, monsters, encounterNote: note, rating });
+  const state = startSkirmish({ mode: "delve", ref: { source: node.type, nodeId: node.nodeId }, character: c, monsters, encounterNote: note, rating, tactical: tacticalFor(L, "crypt") });
   return { state };
 }
 
@@ -201,6 +212,11 @@ async function finish(L: Loaded, s: SkirmishState): Promise<Record<string, unkno
     out.resolution = victory;
   }
   return out;
+}
+
+function cellOf(v: unknown): { x: number; y: number } | null {
+  const o = v as any;
+  return o && Number.isInteger(o.x) && Number.isInteger(o.y) ? { x: o.x, y: o.y } : null;
 }
 
 function parseMode(v: unknown): Mode | null {
@@ -263,6 +279,10 @@ export function registerSkirmishRoutes(app: Express) {
         actionSurge: !!b.actionSurge,
         smiteSlot: Number.isInteger(b.smiteSlot) ? b.smiteSlot : null,
         flee: !!b.flee,
+        move: cellOf(b.move),
+        moveAfter: cellOf(b.moveAfter),
+        direction: typeof b.direction === "string" && (DIRECTIONS as string[]).includes(b.direction) ? b.direction : null,
+        autoMove: b.autoMove !== false,
       };
       const c = L.character;
       const features = parseFeatureState(c.features);

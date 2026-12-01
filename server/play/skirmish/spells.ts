@@ -29,22 +29,28 @@ export interface SkirmishSpell {
   addMod?: boolean;
   /** Vicious Mockery: the target has disadvantage on its next attack. */
   mockery?: boolean;
+  /** Range in feet on the battle map (0 = self or touch). */
+  rangeFt: number;
+  /** Sacred Flame: the target gains no benefit from cover. */
+  ignoreCover?: boolean;
+  /** An area spell on the battle map: a cube spreading from the caster (Thunderwave). */
+  area?: { shape: "cube"; sizeFt: number; pushFt?: number };
   text: string;
 }
 
 const S = (s: SkirmishSpell) => s;
 
 export const SPELLS: Record<string, SkirmishSpell> = {
-  fire_bolt: S({ id: "fire_bolt", name: "Fire Bolt", level: 0, shape: "attack", dice: "1d10", damageType: "fire", text: "Ranged spell attack, 1d10 fire." }),
-  eldritch_blast: S({ id: "eldritch_blast", name: "Eldritch Blast", level: 0, shape: "attack", dice: "1d10", damageType: "force", text: "Ranged spell attack, 1d10 force." }),
-  produce_flame: S({ id: "produce_flame", name: "Produce Flame", level: 0, shape: "attack", dice: "1d8", damageType: "fire", text: "Ranged spell attack, 1d8 fire." }),
-  sacred_flame: S({ id: "sacred_flame", name: "Sacred Flame", level: 0, shape: "save", save: "dexterity", dice: "1d8", damageType: "radiant", text: "Dexterity save or 1d8 radiant. Cover doesn't help." }),
-  vicious_mockery: S({ id: "vicious_mockery", name: "Vicious Mockery", level: 0, shape: "save", save: "wisdom", dice: "1d4", damageType: "psychic", mockery: true, text: "Wisdom save or 1d4 psychic and disadvantage on its next attack." }),
-  magic_missile: S({ id: "magic_missile", name: "Magic Missile", level: 1, shape: "auto", dice: "1d4+1", damageType: "force", darts: 3, text: "Three darts of 1d4+1 force that never miss (+1 dart per slot level above 1st)." }),
-  guiding_bolt: S({ id: "guiding_bolt", name: "Guiding Bolt", level: 1, shape: "attack", dice: "4d6", damageType: "radiant", text: "Ranged spell attack, 4d6 radiant (+1d6 per slot level above 1st)." }),
-  thunderwave: S({ id: "thunderwave", name: "Thunderwave", level: 1, shape: "save", save: "constitution", dice: "2d8", damageType: "thunder", halfOnSave: true, text: "Constitution save, 2d8 thunder, half on a success (+1d8 per slot level above 1st)." }),
-  cure_wounds: S({ id: "cure_wounds", name: "Cure Wounds", level: 1, shape: "heal", dice: "1d8", addMod: true, text: "Touch, regain 1d8 + your spellcasting modifier HP (+1d8 per slot level above 1st)." }),
-  healing_word: S({ id: "healing_word", name: "Healing Word", level: 1, shape: "heal", dice: "1d4", addMod: true, bonusAction: true, text: "Bonus action, regain 1d4 + your spellcasting modifier HP (+1d4 per slot level above 1st)." }),
+  fire_bolt: S({ id: "fire_bolt", name: "Fire Bolt", level: 0, rangeFt: 120, shape: "attack", dice: "1d10", damageType: "fire", text: "Ranged spell attack, 1d10 fire." }),
+  eldritch_blast: S({ id: "eldritch_blast", name: "Eldritch Blast", level: 0, rangeFt: 120, shape: "attack", dice: "1d10", damageType: "force", text: "Ranged spell attack, 1d10 force." }),
+  produce_flame: S({ id: "produce_flame", name: "Produce Flame", level: 0, rangeFt: 30, shape: "attack", dice: "1d8", damageType: "fire", text: "Ranged spell attack, 1d8 fire." }),
+  sacred_flame: S({ id: "sacred_flame", name: "Sacred Flame", level: 0, rangeFt: 60, ignoreCover: true, shape: "save", save: "dexterity", dice: "1d8", damageType: "radiant", text: "Dexterity save or 1d8 radiant. Cover doesn't help." }),
+  vicious_mockery: S({ id: "vicious_mockery", name: "Vicious Mockery", level: 0, rangeFt: 60, shape: "save", save: "wisdom", dice: "1d4", damageType: "psychic", mockery: true, text: "Wisdom save or 1d4 psychic and disadvantage on its next attack." }),
+  magic_missile: S({ id: "magic_missile", name: "Magic Missile", level: 1, rangeFt: 120, shape: "auto", dice: "1d4+1", damageType: "force", darts: 3, text: "Three darts of 1d4+1 force that never miss (+1 dart per slot level above 1st)." }),
+  guiding_bolt: S({ id: "guiding_bolt", name: "Guiding Bolt", level: 1, rangeFt: 120, shape: "attack", dice: "4d6", damageType: "radiant", text: "Ranged spell attack, 4d6 radiant (+1d6 per slot level above 1st)." }),
+  thunderwave: S({ id: "thunderwave", name: "Thunderwave", level: 1, rangeFt: 0, area: { shape: "cube", sizeFt: 15, pushFt: 10 }, shape: "save", save: "constitution", dice: "2d8", damageType: "thunder", halfOnSave: true, text: "Constitution save, 2d8 thunder, half on a success (+1d8 per slot level above 1st). On the battle map: a 15-ft cube from you, and anyone who fails is pushed 10 ft." }),
+  cure_wounds: S({ id: "cure_wounds", name: "Cure Wounds", level: 1, rangeFt: 0, shape: "heal", dice: "1d8", addMod: true, text: "Touch, regain 1d8 + your spellcasting modifier HP (+1d8 per slot level above 1st)." }),
+  healing_word: S({ id: "healing_word", name: "Healing Word", level: 1, rangeFt: 60, shape: "heal", dice: "1d4", addMod: true, bonusAction: true, text: "Bonus action, regain 1d4 + your spellcasting modifier HP (+1d4 per slot level above 1st)." }),
 };
 
 const CLASS_SPELLS: Record<string, { ability: "intelligence" | "wisdom" | "charisma"; spells: string[]; minLevel?: number }> = {

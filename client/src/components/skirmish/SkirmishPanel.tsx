@@ -12,6 +12,9 @@ import { Swords, Shield, Eye, Footprints, Wind, Sparkles, Heart, Loader2, Skull,
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { BehindTheScreen } from "@/components/dm/BehindTheScreen";
+import { BattleMap } from "@/components/tactical/BattleMap";
+import { CombatViewToggle, useCombatView } from "@/components/tactical/CombatViewToggle";
+import { type Cell, type Direction, type TacticalGrid, DIRECTIONS, bestDirection } from "@shared/rules/grid";
 
 interface Enemy { id: string; name: string; ac: number; hp: number; maxHp: number; status: "active" | "down" | "fled"; creatureType: string }
 interface LogEntry { round: number; who: "pc" | "enemy" | "system"; text: string; detail?: string[] }
@@ -27,6 +30,8 @@ export interface SkirmishView {
   rating: string;
   xpEarned: number;
   screenNotes?: string[];
+  /** Tactical mode: the battle map (the character's token is "pc"). */
+  grid?: TacticalGrid;
 }
 interface Options {
   weapon: string;
@@ -36,7 +41,10 @@ interface Options {
   recklessAttack: boolean;
   smiteSlots: number[];
   slots: number[];
-  spells: Array<{ id: string; name: string; level: number; bonusAction: boolean; text: string }>;
+  spells: Array<{ id: string; name: string; level: number; bonusAction: boolean; text: string; rangeFt?: number; ignoreCover?: boolean; area?: { shape: "cube"; sizeFt: number } | null; heal?: boolean }>;
+  /** Tactical mode: your weapon's reach and range. */
+  reachFt?: number;
+  range?: { normalFt: number; longFt: number } | null;
   raging: boolean;
   hidden: boolean;
   /** Healing potions carried (absent on older servers). */
@@ -109,6 +117,11 @@ export function SkirmishPanel({
   const [smite, setSmite] = useState<number | null>(null);
   const [slot, setSlot] = useState<Record<string, number>>({});
   const [open, setOpen] = useState<Record<number, boolean>>({});
+  // Tactical mode: where you'll walk before your action, and which way an area spell faces.
+  const [dest, setDest] = useState<Cell | null>(null);
+  const [aim, setAim] = useState<Direction | null>(null);
+  const [plan, setPlan] = useState<string | null>(null);
+  const [combatView, setCombatView] = useCombatView();
 
   const live = useMemo(() => (s?.enemies ?? []).filter((e) => e.status === "active"), [s]);
   const target = live.find((e) => e.id === targetId) ?? live[0];
@@ -124,6 +137,7 @@ export function SkirmishPanel({
     );
   }
 
+  const onMap = !!s.grid && combatView === "map";
   const go = (action: string, extra: Record<string, unknown> = {}) => {
     const isBonusSpell = bonus?.startsWith("spell:");
     turn.mutate({
@@ -132,10 +146,23 @@ export function SkirmishPanel({
       bonus: bonus && !isBonusSpell ? bonus : null,
       bonusSpellId: isBonusSpell ? bonus!.slice(6) : null,
       reckless, actionSurge: surge, smiteSlot: smite,
+      // The map sends its own move; the text view lets the server step you into reach.
+      ...(onMap ? { autoMove: false, move: dest, direction: aim } : {}),
       ...extra,
     });
-    setBonus(null); setSurge(false); setSmite(null);
+    setBonus(null); setSurge(false); setSmite(null); setDest(null); setAim(null); setPlan(null);
   };
+  const planned = o?.spells.find((x) => x.id === plan);
+  const areaFor = planned?.area && s.grid
+    ? (from: Cell) => {
+        const g = s.grid!;
+        const make = (dir: Direction) => ({ shape: "cube" as const, origin: from, sizeFt: planned.area!.sizeFt, dir });
+        return make(aim ?? bestDirection(g, from, make, (t) => t.side === "foe").dir);
+      }
+    : null;
+  const attackShape = planned && !planned.area && !planned.heal
+    ? { ranged: { normalFt: planned.rangeFt ?? 60, longFt: planned.rangeFt ?? 60 }, ignoreCover: planned.ignoreCover }
+    : { ranged: o?.range ?? null };
 
   const ended = s.status !== "active";
   const lastLog = [...s.log].reverse().slice(0, 12);
@@ -152,6 +179,40 @@ export function SkirmishPanel({
         <p className="text-[11px] text-slate-500">{s.encounterNote}</p>
       </CardHeader>
       <CardContent className="space-y-3">
+        {s.grid && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-400">Tactical mode</span>
+            <CombatViewToggle view={combatView} onChange={setCombatView} />
+          </div>
+        )}
+        {onMap && s.grid && !ended && (
+          <BattleMap
+            grid={s.grid}
+            meId="pc"
+            targetId={target?.id ?? null}
+            onPickTarget={(id) => setTargetId(id)}
+            destination={dest}
+            onPickDestination={setDest}
+            attack={attackShape}
+            area={areaFor}
+            dashing={plan === "dash" || bonus === "cunning_dash" || bonus === "step_of_the_wind"}
+            disengaging={plan === "disengage" || bonus === "cunning_disengage" || bonus === "step_of_the_wind"}
+            disabled={busy}
+          />
+        )}
+        {onMap && planned?.area && (
+          <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-300" data-testid="area-aim">
+            <span>Aim {planned.name}:</span>
+            <button type="button" onClick={() => setAim(null)} className={`px-1.5 rounded border ${aim == null ? "border-amber-400 text-amber-200" : "border-slate-600"}`}>best</button>
+            {DIRECTIONS.map((d) => (
+              <button key={d} type="button" onClick={() => setAim(d)} className={`px-1.5 rounded border uppercase ${aim === d ? "border-amber-400 text-amber-200" : "border-slate-600"}`}>{d}</button>
+            ))}
+            <Button size="sm" className="ml-auto h-7 bg-violet-700 hover:bg-violet-600 text-white" disabled={busy}
+              onClick={() => go("spell", { spellId: planned.id, slotLevel: planned.level ? (slot[planned.id] ?? o?.slots.find((l) => l >= planned.level) ?? planned.level) : null })}>
+              Cast {planned.name}
+            </Button>
+          </div>
+        )}
         {/* You */}
         <div className="p-2 rounded bg-slate-800/60 border border-slate-700/60">
           <div className="flex items-center gap-2 text-sm">
@@ -234,8 +295,10 @@ export function SkirmishPanel({
                 const lvl = slot[sp.id] ?? o.slots.find((l) => l >= sp.level) ?? sp.level;
                 return (
                   <div key={sp.id} className="flex gap-1">
-                    <Button size="sm" variant="outline" className="flex-1 border-violet-500/50 text-violet-200" disabled={busy || !usable} title={sp.text}
-                      onClick={() => go("spell", { spellId: sp.id, slotLevel: sp.level ? lvl : null })} data-testid={`skirmish-spell-${sp.id}`}>
+                    <Button size="sm" variant="outline" className={`flex-1 border-violet-500/50 text-violet-200 ${plan === sp.id ? "bg-violet-900/50" : ""}`} disabled={busy || !usable} title={sp.text}
+                      onMouseEnter={() => onMap && !sp.area && setPlan(sp.id)}
+                      onMouseLeave={() => onMap && !sp.area && plan === sp.id && setPlan(null)}
+                      onClick={() => onMap && sp.area ? setPlan(plan === sp.id ? null : sp.id) : go("spell", { spellId: sp.id, slotLevel: sp.level ? lvl : null })} data-testid={`skirmish-spell-${sp.id}`}>
                       <Sparkles className="h-3.5 w-3.5 mr-1" />{sp.name}
                     </Button>
                     {sp.level > 0 && o.slots.filter((l) => l >= sp.level).length > 1 && (
@@ -266,6 +329,20 @@ export function SkirmishPanel({
               <Button size="sm" variant="outline" className="border-slate-600 text-slate-200" disabled={busy} onClick={() => go("hide")} title="Stealth against their best passive Perception. Hidden: your next attack has advantage, theirs have disadvantage.">
                 <Eye className="h-3.5 w-3.5 mr-1" />Hide
               </Button>
+              {onMap && (
+                <>
+                  <Button size="sm" variant="outline" className={`border-slate-600 text-slate-200 ${plan === "dash" ? "bg-slate-700" : ""}`} disabled={busy}
+                    onClick={() => (plan === "dash" ? go("dash") : setPlan("dash"))}
+                    title="Dash: double your movement this turn. Click once to plan the longer move on the map, again to take it.">
+                    <Wind className="h-3.5 w-3.5 mr-1" />{plan === "dash" ? "Dash there" : "Dash"}
+                  </Button>
+                  <Button size="sm" variant="outline" className={`border-slate-600 text-slate-200 ${plan === "disengage" ? "bg-slate-700" : ""}`} disabled={busy}
+                    onClick={() => (plan === "disengage" ? go("disengage") : setPlan("disengage"))}
+                    title="Disengage: move away without opportunity attacks. Click once to plan the move, again to take it.">
+                    <Footprints className="h-3.5 w-3.5 mr-1" />{plan === "disengage" ? "Disengage there" : "Disengage"}
+                  </Button>
+                </>
+              )}
               <Button size="sm" variant="outline" className="border-sky-600/60 text-sky-200" disabled={busy} onClick={() => go("disengage", { flee: true })} title="Disengage and leave: no opportunity attacks, but anything faster than you can follow.">
                 <Footprints className="h-3.5 w-3.5 mr-1" />Flee (Disengage)
               </Button>

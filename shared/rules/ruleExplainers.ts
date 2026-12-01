@@ -83,6 +83,21 @@ export const RULE_EXPLAINERS: Record<string, RuleExplainer> = {
     name: "Opportunity attacks",
     body: "When a hostile creature you can see leaves your reach, you can use your reaction to make one melee attack against it. Taking the Disengage action prevents this.",
   },
+  movement: {
+    id: "movement",
+    name: "Moving on the battle map",
+    body: "Each square is 5 feet. You can move up to your speed (usually 30 feet, 6 squares) on your turn, before or after your action, and even split it around your action. Moving diagonally costs 5 feet like any other square. Difficult terrain (rubble, thick brush, shallow water) costs twice as much. You can pass through a friend's square, but not an enemy's, and you can't end your move in someone else's square.",
+  },
+  ranged_attack: {
+    id: "ranged_attack",
+    name: "Ranged attacks",
+    body: "Bows, crossbows and ranged spells list two ranges, like 80/320. Shooting past the first is at disadvantage; past the second is impossible. Shooting while an enemy is right next to you is also at disadvantage, which is why archers keep their distance.",
+  },
+  area_of_effect: {
+    id: "area_of_effect",
+    name: "Areas of effect",
+    body: "Some spells fill a shape instead of hitting one target: a sphere around a point, a cube or a cone spreading from you, a line. Everyone inside makes the saving throw, friends included, so where you place it matters. Walls stop the effect.",
+  },
   concentration: {
     id: "concentration",
     name: "Concentration",

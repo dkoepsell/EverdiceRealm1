@@ -84,6 +84,7 @@ Single Express server on port 5000 serves both the REST/WebSocket API and (in pr
 | Story Streaming | `server/storyStreaming.ts` | Chunked AI narrative responses |
 | Discord | `server/discord.ts` | Discord bot for remote play |
 | Post-Combat | `server/postCombatRewards.ts` | Loot/XP generation |
+| Tactical grid | `shared/rules/grid.ts` + `server/play/tactical/` | Battle-map rules (movement, reach, opportunity attacks, range, cover, areas) for the `tacticalGrid` flag; used by the skirmish engine and campaign combat, previewed by `client/src/components/tactical/BattleMap.tsx` |
 
 ### Frontend Pages & Components
 

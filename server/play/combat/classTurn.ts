@@ -7,7 +7,7 @@
  */
 import { checkModifier, combineRollMode } from "@shared/rules/checks";
 import {
-  type ActionKind, type BonusKind, BONUS_COST, applyResistance, attackAbilityMod, attacksPerAction, availableBonusActions,
+  type ActionKind, type BonusKind, type WeaponProfile, BONUS_COST, applyResistance, attackAbilityMod, attacksPerAction, availableBonusActions,
   divineSmiteDice, martialArtsDie, rageDamageBonus, secondWindHeal, sneakAttackDice, sneakAttackEligibility, weaponProfile,
 } from "@shared/rules/classActions";
 import { type CharacterFeatureState } from "@shared/rules/leveling";
@@ -63,6 +63,13 @@ export interface TurnContext {
   allyEngaged: boolean;
   spellSlotsAvailable: (level: number) => boolean;
   d: (sides: number) => number;
+  /**
+   * Tactical grid (shared/rules/grid.ts): where the attacker and target stand.
+   * Called once the target is chosen; may refuse the attack (out of reach, no
+   * line of sight) or add disadvantage and the target's cover. Absent in
+   * theater of the mind.
+   */
+  positional?: (targetName: string, weapon: WeaponProfile) => { error?: string; disadvantage: string[]; coverAC: number; coverFrom?: string; notes?: string[] };
 }
 
 export interface TurnResolution {
@@ -183,17 +190,25 @@ export function resolveClassTurn(req: TurnRequest, ctx: TurnContext): TurnResolu
     const abilityMod = attackAbilityMod(weapon, c.strength, c.dexterity, { monk });
     const prof = getProficiencyBonus(c.level);
     const attackBonus = abilityMod + prof;
-    const ac = target.ac ?? 12;
     const reckless = !!req.reckless && hasFeature(ctx.features, "reckless_attack") && !weapon.ranged;
     if (reckless) { combat.reckless = true; breakdown.push("Reckless Attack: advantage on your melee attacks this turn; attacks against you have advantage until your next turn."); }
     const raging = (combat.rageRoundsLeft ?? 0) > 0;
     // Rage's damage bonus applies to melee weapon attacks made with Strength.
     const strBased = !weapon.ranged && (!weapon.finesse || getAbilityModifier(c.strength) >= getAbilityModifier(c.dexterity));
     const conds = Array.isArray(c.activeConditions) ? (c.activeConditions as any[]).map((x) => String(x?.name ?? x).toLowerCase()) : [];
-    const disadvSources = conds.filter((x) => ["poisoned", "frightened", "blinded", "prone", "restrained"].includes(x)).length;
+    let disadvSources = conds.filter((x) => ["poisoned", "frightened", "blinded", "prone", "restrained"].includes(x)).length;
+    const pos = ctx.positional?.(target.name, weapon);
+    if (pos?.error) return fail(pos.error);
+    if (pos) {
+      breakdown.push(...(pos.notes ?? []));
+      if (pos.disadvantage.length) { disadvSources += pos.disadvantage.length; breakdown.push(`Disadvantage: ${pos.disadvantage.join("; ")}.`); }
+      if (pos.coverAC) breakdown.push(`${target.name} has half cover${pos.coverFrom ? ` behind ${pos.coverFrom}` : ""}: +${pos.coverAC} AC.`);
+    }
     const advSources = (reckless ? 1 : 0) + (combat.hidden ? 1 : 0);
     const mode = combineRollMode(advSources, disadvSources);
     if (advSources || disadvSources) rulesFired.add("advantage");
+    const ac = (target.ac ?? 12) + (pos?.coverAC ?? 0);
+    if (pos?.coverAC) rulesFired.add("cover");
     const critOn = hasFeature(ctx.features, "improved_critical") ? 19 : 20;
     const swings = attacksPerAction(c.class, c.level) * actions + extraUnarmedStrikes;
     let sneakUsed = false;

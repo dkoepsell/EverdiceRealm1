@@ -43,6 +43,21 @@ export interface PartySaves {
 }
 
 export interface Dice { d: (sides: number) => number }
+
+/**
+ * Tactical mode (shared/rules/grid.ts): the battle map's say in a monster's
+ * turn. Absent in theater of the mind, where everyone can reach everyone.
+ */
+export interface MonsterSpatial {
+  /**
+   * Move the monster toward its target and say which of its attacks it can
+   * make from where it ends up, with any disadvantage and the target's cover.
+   * No attacks: it spent the turn closing in.
+   */
+  position(enemyName: string, targetName: string, attacks: MonsterAttack[]): { attacks: MonsterAttack[]; disadvantage: string[]; coverAC: number; coverFrom?: string; note?: string };
+  /** The nearest of these party members, for creatures that go for whoever is closest. */
+  nearest?(enemyName: string, candidates: string[]): string | undefined;
+}
 const defaultDice: Dice = { d: (n) => 1 + Math.floor(Math.random() * n) };
 
 export interface MonsterRoundResult extends CombatTurnResult {
@@ -129,7 +144,7 @@ const fmtDice = (r: DamageRollResult) => `${r.diceRolls.length}${r.diceType} (${
 export function processMonsterRound(
   enemies: MonsterInput[],
   partyIn: Combatant[],
-  opts: { saves?: PartySaves; dice?: Dice; leadName?: string } = {},
+  opts: { saves?: PartySaves; dice?: Dice; leadName?: string; spatial?: MonsterSpatial } = {},
 ): MonsterRoundResult {
   const dice = opts.dice ?? defaultDice;
   const saveBonus = opts.saves ?? (() => 1);
@@ -198,8 +213,14 @@ export function processMonsterRound(
       continue;
     }
 
-    const target = pickTarget(role, party, t, dice, opts.leadName);
+    let target = pickTarget(role, party, t, dice, opts.leadName);
     if (!target) break;
+    // On a map, the mindless and brutes with no grudge yet go for whoever is closest.
+    if (opts.spatial?.nearest && (role === "mindless" || (role === "brute" && !t.lastTarget))) {
+      const up = party.filter((p) => p.status === "conscious" && p.currentHp > 0);
+      const near = opts.spatial.nearest(e.name, up.map((p) => p.name));
+      target = up.find((p) => p.name === near) ?? target;
+    }
     t.lastTarget = target.name;
 
     // Announce the special for next round (it still attacks this round).
@@ -208,19 +229,32 @@ export function processMonsterRound(
       telegraphs.push(`${e.name}: ${special.tell}. Next round it uses ${special.name} (${special.save.ability} save DC ${special.save.dc}).${special.save.ability === "dexterity" ? " Taking the Dodge action gives advantage on Dexterity saves." : ""}`);
     }
 
-    const attacks: MonsterAttack[] = block?.attacks?.length
+    let attacks: MonsterAttack[] = block?.attacks?.length
       ? block.attacks
       : [{ name: "Attack", bonus: e.attackBonus ?? 3, damage: e.damageRoll || "1d6+1", damageType: "bludgeoning" }];
+    let place: ReturnType<MonsterSpatial["position"]> | undefined;
+    if (opts.spatial) {
+      place = opts.spatial.position(e.name, target.name, attacks);
+      if (place.note) notes.push(place.note);
+      if (!place.attacks.length) {
+        notes.push(`${e.name} closes in on ${target.name}.`);
+        tactics[e.name] = t;
+        continue;
+      }
+      attacks = place.attacks;
+    }
     const alliesUp = active.filter((x) => x !== e && x.status === "conscious" && x.currentHp > 0).length;
     let martialUsed = false;
 
     for (const atk of attacks) {
-      const tgt = target.status === "conscious" && target.currentHp > 0 ? target : pickTarget(role, party, t, dice, opts.leadName);
+      // On a map it can only reach the one it moved to; elsewhere it turns to the next foe.
+      const tgt = target.status === "conscious" && target.currentHp > 0 ? target : place ? null : pickTarget(role, party, t, dice, opts.leadName);
       if (!tgt) break;
       const cond = computeConditionModifiers(e.conditions ?? [], tgt.conditions ?? []);
       let adv = cond.advantage ? 1 : 0;
-      const dis = cond.disadvantage ? 1 : 0;
+      let dis = cond.disadvantage ? 1 : 0;
       const why: string[] = [...cond.notes];
+      if (place?.disadvantage.length) { dis += place.disadvantage.length; why.push(...place.disadvantage); }
       if (block?.traits.includes("pack_tactics") && alliesUp > 0) { adv++; why.push("Pack Tactics: an ally is beside the target"); }
       if ((tgt.conditions ?? []).includes("prone") && !RANGED.test(atk.name)) { adv++; why.push("the target is prone"); }
       const mode = adv > 0 && dis === 0 ? "advantage" : dis > 0 && adv === 0 ? "disadvantage" : "normal";
@@ -228,9 +262,11 @@ export function processMonsterRound(
       const kept = mode === "advantage" ? Math.max(...d20s) : mode === "disadvantage" ? Math.min(...d20s) : d20s[0];
       const crit = kept === 20 || (cond.autoCrit && kept !== 1);
       const total = kept + atk.bonus;
-      const hit = crit || (kept !== 1 && total >= tgt.armorClass);
+      const targetAC = tgt.armorClass + (place?.coverAC ?? 0);
+      const hit = crit || (kept !== 1 && total >= targetAC);
       const rollText = d20s.length > 1 ? `2d20 ${mode} (${d20s.join(", ")} → ${kept}${why.length ? `; ${why.join(", ")}` : ""})` : `d20 (${kept})`;
-      const parts: string[] = [`${atk.name}: ${rollText} + ${atk.bonus} = ${total} vs AC ${tgt.armorClass}: ${crit ? "critical hit" : hit ? "hit" : "miss"}.`];
+      const acText = place?.coverAC ? `AC ${targetAC} (half cover behind ${place.coverFrom})` : `AC ${targetAC}`;
+      const parts: string[] = [`${atk.name}: ${rollText} + ${atk.bonus} = ${total} vs ${acText}: ${crit ? "critical hit" : hit ? "hit" : "miss"}.`];
       let dmgResult: DamageRollResult | undefined;
       if (hit) {
         dmgResult = roll(atk.damage, dice, crit);
@@ -281,7 +317,7 @@ export function processMonsterRound(
       logs.push({
         attacker: e.name, attackerType: "enemy", target: tgt.name, targetType: tgt.type,
         attackRoll: { roll: kept, modifier: atk.bonus, total, isCritical: crit, isCriticalMiss: kept === 1 },
-        targetAC: tgt.armorClass, isHit: hit, damage: dmgResult,
+        targetAC, isHit: hit, damage: dmgResult,
         targetNewHp: tgt.currentHp, targetMaxHp: tgt.maxHp, targetStatus: tgt.status,
         description,
         mechanicsBreakdown: `${e.name} (${role}: ${ROLE_WHY[role]}). ${parts.join(" ")}`,
