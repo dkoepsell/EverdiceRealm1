@@ -133,6 +133,8 @@ import {
 } from "@shared/schema";
 import { mergeOnboardingState, parseOnboardingState } from "@shared/onboarding";
 import { assignRolledScores, defaultSkillProficiencies } from "@shared/rules/proficiencies";
+import { markViewing, resolvePrefs, scheduleTurnAlert, type TurnAlertDeps } from "./lib/turnAlerts";
+import { sendEmail as sendTransactionalEmail, isEmailConfigured as emailIsConfigured, appBaseUrl as emailBaseUrl } from "./lib/email";
 import { setupAuth, isAuthenticated, requireAdmin, requireStaff, isStaff, getSessionMiddleware } from "./auth";
 import { generateCampaign, CampaignGenerationRequest } from "./lib/openai";
 import { generateCharacterPortrait, generateCharacterBackground } from "./lib/characterImageGenerator";
@@ -1690,6 +1692,16 @@ const userConnections = new Map<number, Set<ClientWebSocket>>();
 // so it gets a real subscription instead.
 const campaignConnections = new Map<number, Set<ClientWebSocket>>();
 
+/** Has this player got the campaign open right now (a live socket joined to it)? Used by turn alerts. */
+function isOnCampaignSocket(campaignId: number, userId: number): boolean {
+  const subs = campaignConnections.get(campaignId);
+  if (!subs) return false;
+  for (const ws of Array.from(subs)) {
+    if (ws.readyState === WebSocket.OPEN && (ws as any).sessionUserId === userId) return true;
+  }
+  return false;
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
@@ -2077,6 +2089,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // "It's your turn" alert preferences (server/lib/turnAlerts.ts). Stored in
+  // users.onboardingState.turnAlerts, so no migration.
+  app.get("/api/user/turn-alerts", isAuthenticated, async (req: any, res) => {
+    try {
+      const user = await storage.getUser(req.user.id);
+      const prefs = resolvePrefs(parseOnboardingState(user?.onboardingState).turnAlerts);
+      res.json({ ...prefs, hasEmail: !!user?.email, emailConfigured: emailIsConfigured(), discordLinked: !!user?.discordUserId });
+    } catch (error) {
+      console.error("Turn alert prefs error:", error);
+      res.status(500).json({ message: "Failed to load turn alert settings" });
+    }
+  });
+
+  app.put("/api/user/turn-alerts", isAuthenticated, async (req: any, res) => {
+    try {
+      const patch: { email?: boolean; discord?: boolean } = {};
+      if (typeof req.body?.email === "boolean") patch.email = req.body.email;
+      if (typeof req.body?.discord === "boolean") patch.discord = req.body.discord;
+      const user = await storage.getUser(req.user.id);
+      const next = mergeOnboardingState(parseOnboardingState(user?.onboardingState), { turnAlerts: patch });
+      await storage.updateUser(req.user.id, { onboardingState: next as any });
+      res.json({ ...resolvePrefs(next.turnAlerts), hasEmail: !!user?.email, emailConfigured: emailIsConfigured(), discordLinked: !!user?.discordUserId });
+    } catch (error) {
+      console.error("Turn alert prefs error:", error);
+      res.status(500).json({ message: "Failed to save turn alert settings" });
+    }
+  });
+
   // One-click unsubscribe from gentle re-engagement email. Unauthenticated by
   // design (clicked from an email), validated by the per-user opaque token.
   app.get("/api/email/unsubscribe", async (req, res) => {
@@ -2091,15 +2131,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!user || state.email?.unsubscribeToken !== token) {
         return res.status(403).send("This unsubscribe link is no longer valid.");
       }
-      const next = mergeOnboardingState(state, { email: { optOut: true } });
+      // k=turns comes from a turn-alert email: stop those, leave everything else alone.
+      const turnsOnly = req.query.k === "turns";
+      const next = turnsOnly
+        ? mergeOnboardingState(state, { turnAlerts: { email: false } })
+        : mergeOnboardingState(state, { email: { optOut: true } });
       await storage.updateUser(userId, { onboardingState: next as any });
+      const body = turnsOnly
+        ? `<h2 style="color:#d97706">No more turn emails</h2>
+             <p>We won't email you when it's your turn. You can turn them back on, or choose Discord pings instead, on your profile.</p>`
+        : `<h2 style="color:#d97706">You're unsubscribed</h2>
+             <p>The Hearth will keep your seat, but we won't send you any more reminders. Safe travels.</p>`;
       res
         .status(200)
         .type("html")
         .send(
           `<div style="font-family:Georgia,serif;max-width:480px;margin:60px auto;text-align:center;color:#1c140c">
-             <h2 style="color:#d97706">You're unsubscribed</h2>
-             <p>The Hearth will keep your seat, but we won't send you any more reminders. Safe travels.</p>
+             ${body}
              <p><a href="/" style="color:#d97706">Return to Everdice</a></p>
            </div>`,
         );
@@ -6501,7 +6549,35 @@ Return your response as a JSON object with these fields:
    * The rotation resumes from the acting player's own seat, which is what makes
    * a stalled-turn takeover leave the order intact rather than scrambled.
    */
-  async function advanceTurnAfterAction(campaignId: number, actingUserId: number) {
+  /** What turn alerts need from the rest of the app (server/lib/turnAlerts.ts). */
+  const turnAlertDeps: TurnAlertDeps = {
+    getCampaign: (id) => storage.getCampaign(id),
+    getUser: (id) => storage.getUser(id),
+    getCurrentTurn: (id) => storage.getCurrentTurn(id),
+    async actorName(campaignId, userId) {
+      if (userId == null) return "The table";
+      const seat = (await storage.getTurnRoster(campaignId)).find((r) => r.userId === userId);
+      const ch = seat ? await storage.getCharacter(seat.characterId) : undefined;
+      if (ch?.name) return ch.name;
+      const u = await storage.getUser(userId);
+      return u?.displayName || u?.username || "Another player";
+    },
+    flagOn: (campaign) => resolveFlags(campaign).turnAlerts,
+    onCampaignSocket: isOnCampaignSocket,
+    emailConfigured: emailIsConfigured,
+    sendEmail: sendTransactionalEmail,
+    sendDiscord: (channelId, content) => sendToChannel(channelId, content),
+    async unsubscribeToken(user) {
+      const state = parseOnboardingState(user.onboardingState);
+      if (state.email?.unsubscribeToken) return state.email.unsubscribeToken;
+      const token = randomUUID();
+      await storage.updateUser(user.id, { onboardingState: mergeOnboardingState(state, { email: { unsubscribeToken: token } }) as any });
+      return token;
+    },
+    baseUrl: emailBaseUrl,
+  };
+
+  async function advanceTurnAfterAction(campaignId: number, actingUserId: number, actionText?: string | null) {
     try {
       const campaign = await storage.getCampaign(campaignId);
       if (!campaign?.isTurnBased) return;
@@ -6520,6 +6596,8 @@ Return your response as a JSON object with these fields:
       }, { who: `player.${actingUserId}` });
 
       await broadcastTurnState(campaignId);
+      // Tell the next player, if they aren't here (checked again after a short wait).
+      scheduleTurnAlert(turnAlertDeps, { campaignId, toUserId: next.userId, fromUserId: actingUserId, startedAt: next.startedAt, actionText });
     } catch (error) {
       // Turn bookkeeping must never sink a story turn the player already took.
       console.error("[Turns] Failed to advance turn after action:", error);
@@ -6553,6 +6631,8 @@ Return your response as a JSON object with these fields:
     try {
       const ctx = await loadTurnContext(req, res);
       if (!ctx) return;
+      // An open play page polls this: the player is looking at the game, so no turn alert.
+      markViewing(ctx.campaignId, ctx.userId);
 
       const summary = await describeTurn(ctx.campaign, ctx.userId);
 
@@ -6664,6 +6744,9 @@ Return your response as a JSON object with these fields:
       }, { who: `player.${ctx.userId}` });
 
       await broadcastTurnState(ctx.campaignId);
+      if (turnInfo.userId !== ctx.userId) {
+        scheduleTurnAlert(turnAlertDeps, { campaignId: ctx.campaignId, toUserId: turnInfo.userId, fromUserId: state.currentTurnUserId ?? null, startedAt: turnInfo.startedAt });
+      }
 
       const campaign = await storage.getCampaign(ctx.campaignId);
       const summary = await describeTurn(campaign, ctx.userId);
@@ -17883,7 +17966,7 @@ Example: [{"text":"Sneak past","description":"Use shadows to avoid detection","d
         const actingUserId = req.user.id;
         res.on('finish', () => {
           if (res.statusCode >= 200 && res.statusCode < 400) {
-            void advanceTurnAfterAction(campaignId, actingUserId);
+            void advanceTurnAfterAction(campaignId, actingUserId, typeof choice === "string" ? choice : null);
           }
         });
       }

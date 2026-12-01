@@ -75,6 +75,13 @@ export const ENGAGEMENT_FLAGS = {
    * the Presentation setting. Each player can still view a fight as text.
    */
   tacticalGrid: false,
+  /**
+   * Turn alerts: in a turn-based campaign, when the turn passes to a player who
+   * isn't looking at the game, email them and/or mention them in the
+   * campaign's Discord channel (server/lib/turnAlerts.ts). Each player chooses
+   * their channels on their profile. Off by default; the owner turns it on.
+   */
+  turnAlerts: false,
 } as const;
 
 export type EngagementFlag = keyof typeof ENGAGEMENT_FLAGS;
@@ -164,11 +171,11 @@ export function globalFlags(envList?: string | null): EngagementFlags {
 
 /**
  * Every flag on: used for learning-path one-shots, which exist to show the new
- * systems. Tactical mode is a way of showing a fight, chosen by the player,
- * so it stays at its default.
+ * systems. Tactical mode (how a fight is shown) and turn alerts (whether
+ * players get emailed) are the table's choices, so they stay at their defaults.
  */
 export function allFlagsOn(): EngagementFlags {
   const out = { ...ENGAGEMENT_FLAGS } as EngagementFlags;
-  for (const k of Object.keys(out) as EngagementFlag[]) if (k !== "tacticalGrid") out[k] = true;
+  for (const k of Object.keys(out) as EngagementFlag[]) if (k !== "tacticalGrid" && k !== "turnAlerts") out[k] = true;
   return out;
 }
