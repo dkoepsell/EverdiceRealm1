@@ -17,6 +17,7 @@ import { CombatTurnPanel, ClockDial, type ClassTurnResult } from "@/components/c
 import { attackAbilityMod, weaponProfile } from "@shared/rules/classActions";
 import { resolveFlags } from "@shared/engagementFlags";
 import { DangerPacingSetting } from "@/components/campaign/DangerPacingSetting";
+import { PresentationSetting } from "@/components/campaign/PresentationSetting";
 import { checkModifier } from "@shared/rules/checks";
 import { DIFFICULTIES, NARRATIVE_STYLES, normalizeDifficulty, normalizeNarrativeStyle } from "@shared/campaignOptions";
 import { useLocation } from "wouter";
@@ -7564,6 +7565,7 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                   </div>
 
                   {engagementFlags.dangerPacing && <DangerPacingSetting campaign={campaign as any} />}
+                  {engagementFlags.classCombat && <PresentationSetting campaign={campaign as any} />}
 
                   {/* World Map Location */}
                   <div className="p-4 bg-white dark:bg-slate-800 rounded-lg border-2 border-slate-300 dark:border-slate-600 mt-4 shadow-sm">

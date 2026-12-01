@@ -30,6 +30,13 @@ import { getAbilityModifier } from "@shared/rules/xp";
 import type { MonsterAttack, MonsterStats, MonsterTrait } from "@shared/rules/monsters";
 import { rollSave, rollSkill, type WanderCharacter } from "../wander/checks";
 import { SPELLS, cantripDiceCount, castingMod, spellAttackBonus, spellSaveDC, spellsFor, type SkirmishSpell } from "./spells";
+import { attackAbilityMod, weaponProfile } from "@shared/rules/classActions";
+import { getProficiencyBonus } from "@shared/rules/xp";
+import {
+  type Cell, type Direction, type MapTheme, type TacticalGrid, DIRECTIONS, approach, applyMove, attackGeometry, bestDirection,
+  buildGrid, describeMove, distanceFt, isRangedAttackName, planMove, pushAway, startTurn as startGridTurn, tokenById,
+  tokensInTemplate, weaponRange, weaponReach,
+} from "@shared/rules/grid";
 
 export type Surprise = "none" | "party_surprised" | "enemy_surprised";
 export type SkirmishStatus = "active" | "won" | "lost" | "fled";
@@ -78,7 +85,12 @@ export interface SkirmishState {
   xpEarned: number;
   /** DM path: "behind the screen" notes this fight has earned (shared/dm/path.ts). */
   screenNotes?: string[];
+  /** Tactical mode: the battle map. The character's token is "pc"; each enemy's token id is its id. */
+  grid?: TacticalGrid;
 }
+
+/** The character's token on the battle map. */
+export const PC_TOKEN = "pc";
 
 export interface SkirmishCharacter extends WanderCharacter {
   name: string;
@@ -123,6 +135,8 @@ export function startSkirmish(opts: {
   encounterNote: string;
   rating: string;
   dice?: Dice;
+  /** Tactical mode: lay the fight out on a battle map. The seed rebuilds the same map. */
+  tactical?: { seed: number; theme: MapTheme } | null;
 }): SkirmishState {
   const dice = opts.dice ?? defaultDice;
   const c = opts.character;
@@ -149,6 +163,17 @@ export function startSkirmish(opts: {
   s.log.push({ round: 1, who: "system", text: "Roll initiative!", detail: [opts.encounterNote, `Initiative (d20 + Dex): ${order.join(", ")}.`] });
   if (s.surprise === "party_surprised") s.log.push({ round: 1, who: "system", text: "You are surprised: you can't act in the first round." });
   if (s.surprise === "enemy_surprised") s.log.push({ round: 1, who: "system", text: "They are surprised: they can't act in the first round." });
+  if (opts.tactical) {
+    // Ambushed: one of them is already on you. Ambushing: they're across the clearing.
+    const zone = (i: number) => s.surprise === "party_surprised" && i === 0 ? "engaged" as const : s.surprise === "enemy_surprised" ? "far" as const : i % 2 ? "far" as const : "near" as const;
+    s.grid = buildGrid({
+      seed: opts.tactical.seed,
+      theme: opts.tactical.theme,
+      party: [{ id: PC_TOKEN, name: c.name, speed: s.pc.speed, reachFt: weaponReach(c.equippedWeapon) }],
+      foes: enemies.map((e, i) => ({ id: e.id, name: e.name, speed: e.speed, zone: zone(i) })),
+    });
+    s.log.push({ round: 1, who: "system", text: "The battle map is laid out.", detail: ["Each square is 5 feet. Move up to your speed on your turn, before or after your action."] });
+  }
   if (c.hitPoints <= 0) {
     s.status = "lost";
     s.log.push({ round: 1, who: "system", text: `${c.name} is in no state to fight (0 HP). Rest first.` });
@@ -164,17 +189,111 @@ function activeEnemies(s: SkirmishState) {
   return s.enemies.filter((e) => e.status === "active");
 }
 
-function monsterTurn(s: SkirmishState, e: SkirmishEnemy, c: SkirmishCharacter, dice: Dice) {
+/** Keep the battle map's tokens in step with who is still fighting. */
+function syncTokens(s: SkirmishState) {
+  if (!s.grid) return;
+  for (const t of s.grid.tokens) {
+    if (t.id === PC_TOKEN) { t.out = s.pc.hp <= 0 || undefined; continue; }
+    const e = s.enemies.find((x) => x.id === t.id);
+    if (e) t.out = e.status !== "active" || undefined;
+  }
+}
+
+/**
+ * The character's opportunity attack on a monster leaving their reach: one
+ * melee weapon attack with their reaction.
+ */
+function pcOpportunityAttack(s: SkirmishState, c: SkirmishCharacter, e: SkirmishEnemy, dice: Dice, detail: string[]) {
+  const w = weaponProfile(c.equippedWeapon);
+  if (w.ranged) return;
+  const bonus = attackAbilityMod(w, c.strength, c.dexterity) + getProficiencyBonus(c.level || 1);
+  const kept = dice.d(20);
+  const crit = kept === 20;
+  const total = kept + bonus;
+  const hit = crit || (kept !== 1 && total >= e.ac);
+  if (!hit) { detail.push(`Your opportunity attack as ${e.name} leaves your reach: ${w.name} d20 (${kept}) + ${bonus} = ${total} vs AC ${e.ac}: miss.`); return; }
+  const mod = attackAbilityMod(w, c.strength, c.dexterity);
+  const dmg = rollExpr(`${w.damageDice}${mod >= 0 ? "+" : ""}${mod}`, dice, crit);
+  detail.push(`Your opportunity attack as ${e.name} leaves your reach: ${w.name} d20 (${kept}) + ${bonus} = ${total} vs AC ${e.ac}: ${crit ? "CRITICAL HIT" : "hit"}, ${dmg.text} = ${dmg.total} ${w.damageType}.`);
+  damageEnemy(s, e, dmg.total, w.damageType, crit, dice, detail);
+}
+
+/**
+ * Tactical mode: the monster moves into position and picks which of its
+ * attacks it can make from there. Returns null when it only closes in.
+ */
+function monsterPositions(s: SkirmishState, e: SkirmishEnemy, c: SkirmishCharacter, dice: Dice, detail: string[]): { attacks: MonsterAttack[]; ranged: boolean } | null {
+  const g = s.grid!;
+  startGridTurn(g, e.id);
+  const me = tokenById(g, e.id);
+  const pc = tokenById(g, PC_TOKEN);
+  if (!me || !pc) return { attacks: e.attacks, ranged: false };
+  const melee = e.attacks.filter((a) => !isRangedAttackName(a.name));
+  const ranged = e.attacks.filter((a) => isRangedAttackName(a.name));
+  // Already next to you with a melee attack: stay and swing.
+  if (melee.length && distanceFt(me, pc) <= me.reachFt) return { attacks: melee, ranged: false };
+  const band = ranged.length ? weaponRange(ranged[0].name) : null;
+  const plan = approach(g, e.id, PC_TOKEN, { ranged: band });
+  if (plan.plan.ok && plan.plan.path.length) {
+    const from = { x: me.x, y: me.y };
+    const leaving = plan.plan.provokes.some((p) => p.attackerId === PC_TOKEN) && !pc.reactionUsed && s.pc.hp > 0;
+    if (leaving) {
+      pc.reactionUsed = true;
+      pcOpportunityAttack(s, c, e, dice, detail);
+      syncTokens(s);
+      if (e.status !== "active") return null;
+    }
+    applyMove(g, e.id, plan.plan);
+    detail.push(`${e.name} moves ${describeMove(from, me, plan.plan.costFt)}.`);
+  }
+  if (!plan.inPosition) {
+    // A ranged monster that can't get a shot, or a melee one still too far away.
+    const d = distanceFt(me, pc);
+    if (melee.length && d <= me.reachFt) return { attacks: melee, ranged: false };
+    return null;
+  }
+  if (melee.length && distanceFt(me, pc) <= me.reachFt) return { attacks: melee, ranged: false };
+  return ranged.length ? { attacks: ranged, ranged: true } : null;
+}
+
+function monsterTurn(s: SkirmishState, e: SkirmishEnemy, c: SkirmishCharacter, dice: Dice, onlyFirst = false) {
   if (e.status !== "active" || s.status !== "active") return;
   const detail: string[] = [];
   const allies = activeEnemies(s).filter((x) => x.id !== e.id).length;
   let dealt = 0;
-  for (const atk of e.attacks) {
+  let attacks = onlyFirst ? e.attacks.filter((a) => !s.grid || !isRangedAttackName(a.name)).slice(0, 1) : e.attacks;
+  let rangedShot = false;
+  if (s.grid && !onlyFirst) {
+    const pos = monsterPositions(s, e, c, dice, detail);
+    if (!pos) {
+      if (e.status === "active") {
+        const d = distanceFt(tokenById(s.grid, e.id)!, tokenById(s.grid, PC_TOKEN)!);
+        s.log.push({ round: s.round, who: "enemy", text: `${e.name} closes in (${d} ft away).`, detail });
+      } else {
+        s.log.push({ round: s.round, who: "pc", text: `You cut ${e.name} down as it breaks away.`, detail });
+      }
+      return;
+    }
+    attacks = pos.attacks;
+    rangedShot = pos.ranged;
+  }
+  const g = s.grid;
+  const geo = g && rangedShot ? attackGeometry(g, e.id, PC_TOKEN, { ranged: weaponRange(attacks[0]?.name) }) : null;
+  // Pack Tactics on a map: an ally of the monster must be within 5 ft of you.
+  const packMate = g
+    ? activeEnemies(s).some((x) => x.id !== e.id && distanceFt(tokenById(g, x.id)!, tokenById(g, PC_TOKEN)!) <= 5)
+    : allies > 0;
+  for (const atk of attacks) {
     if (s.pc.hp <= 0) break;
     let adv = 0, dis = 0;
     const why: string[] = [];
-    if (e.traits.includes("pack_tactics") && allies > 0) { adv++; why.push("Pack Tactics"); }
-    if (s.pc.prone) { adv++; why.push("you're prone"); }
+    if (e.traits.includes("pack_tactics") && packMate) { adv++; why.push("Pack Tactics"); }
+    if (s.pc.prone) {
+      // Prone (SRD): advantage for attackers within 5 ft, disadvantage for anyone farther off.
+      if (g && rangedShot && (geo?.distanceFt ?? 0) > 5) { dis++; why.push("you're prone and it's shooting from afar"); }
+      else { adv++; why.push("you're prone"); }
+    }
+    if (geo?.disadvantage.length) { dis += geo.disadvantage.length; why.push(...geo.disadvantage.map((d) => d.startsWith("a ranged attack with") ? "you're right next to it" : d)); }
     if (s.classCombat.reckless) { adv++; why.push("you attacked recklessly"); }
     if (s.classCombat.dodging) { dis++; why.push("you're dodging"); }
     if (s.classCombat.hidden) { dis++; why.push("it can't see you"); }
@@ -184,10 +303,12 @@ function monsterTurn(s: SkirmishState, e: SkirmishEnemy, c: SkirmishCharacter, d
     const kept = mode === "advantage" ? Math.max(...rolls) : mode === "disadvantage" ? Math.min(...rolls) : rolls[0];
     const crit = kept === 20;
     const total = kept + atk.bonus;
-    const hit = crit || (kept !== 1 && total >= s.pc.ac);
+    const ac = s.pc.ac + (geo?.coverAC ?? 0);
+    const acText = geo?.coverAC ? `AC ${ac} (half cover behind ${geo.coverFrom})` : `AC ${ac}`;
+    const hit = crit || (kept !== 1 && total >= ac);
     const rollText = rolls.length > 1 ? `2d20 ${mode} (${rolls.join(", ")} → ${kept}; ${why.join(", ")})` : `d20 (${kept})`;
     if (!hit) {
-      detail.push(`${atk.name}: ${rollText} + ${atk.bonus} = ${total} vs AC ${s.pc.ac}: miss.`);
+      detail.push(`${atk.name}: ${rollText} + ${atk.bonus} = ${total} vs ${acText}: miss.`);
       continue;
     }
     const dmg = rollExpr(atk.damage, dice, crit);
@@ -199,7 +320,7 @@ function monsterTurn(s: SkirmishState, e: SkirmishEnemy, c: SkirmishCharacter, d
     }
     s.pc.hp = Math.max(0, s.pc.hp - amount);
     dealt += amount;
-    detail.push(`${atk.name}: ${rollText} + ${atk.bonus} = ${total} vs AC ${s.pc.ac}: ${crit ? "CRITICAL HIT" : "hit"}, ${dmg.text} = ${amount} ${atk.damageType}.`);
+    detail.push(`${atk.name}: ${rollText} + ${atk.bonus} = ${total} vs ${acText}: ${crit ? "CRITICAL HIT" : "hit"}, ${dmg.text} = ${amount} ${atk.damageType}.`);
     if (atk.poison && s.pc.hp > 0) {
       const save = rollSave(c, "constitution", atk.poison.dc, { d20: () => dice.d(20) });
       const p = rollExpr(atk.poison.damage, dice, false);
@@ -215,7 +336,9 @@ function monsterTurn(s: SkirmishState, e: SkirmishEnemy, c: SkirmishCharacter, d
     }
   }
   const verb = dealt > 0 ? `hits you for ${dealt}` : "misses";
-  s.log.push({ round: s.round, who: "enemy", text: `${e.name} ${verb}. (${s.pc.hp}/${s.pc.maxHp} HP)`, detail });
+  const how = onlyFirst ? " with an opportunity attack" : "";
+  s.log.push({ round: s.round, who: "enemy", text: `${e.name}${how ? ` lashes out${how} and` : ""} ${verb}. (${s.pc.hp}/${s.pc.maxHp} HP)`, detail });
+  syncTokens(s);
   if (s.pc.hp <= 0) {
     s.status = "lost";
     s.screenNotes = [...(s.screenNotes ?? []), "knock_out"];
@@ -260,7 +383,20 @@ export interface PlayerTurn {
   smiteSlot?: number | null;
   /** With Dash or Disengage: leave the fight. */
   flee?: boolean;
+  /** Tactical mode: walk to this square before the action. */
+  move?: Cell | null;
+  /** Tactical mode: walk to this square after the action (movement can be split around it). */
+  moveAfter?: Cell | null;
+  /** Tactical mode: which way an area spell (Thunderwave's cube) spreads. Picked for you if absent. */
+  direction?: Direction | null;
+  /**
+   * Tactical mode, text view: with no `move`, step into reach (or range) of
+   * the target first. Default on; the battle map sends false and its own moves.
+   */
+  autoMove?: boolean;
 }
+
+type Geo = { disadvantage: string[]; coverAC: number; coverFrom?: string };
 
 export interface TurnEffects {
   featureUses: Record<string, number>;
@@ -312,7 +448,7 @@ function damageEnemy(s: SkirmishState, e: SkirmishEnemy, amount: number, type: s
   }
 }
 
-function castSpell(s: SkirmishState, c: SkirmishCharacter, spell: SkirmishSpell, slotLevel: number | null, target: SkirmishEnemy | undefined, dice: Dice, detail: string[]): string {
+function castSpell(s: SkirmishState, c: SkirmishCharacter, spell: SkirmishSpell, slotLevel: number | null, target: SkirmishEnemy | undefined, dice: Dice, detail: string[], geo?: Geo | null, dir?: Direction | null): string {
   const lvl = spell.level === 0 ? 0 : Math.max(spell.level, slotLevel ?? spell.level);
   const upcast = Math.max(0, lvl - spell.level);
   const scale = (expr: string, extraPerLevel: number) => {
@@ -330,6 +466,7 @@ function castSpell(s: SkirmishState, c: SkirmishCharacter, spell: SkirmishSpell,
     detail.push(`${spell.name}${slotNote}: ${roll.text} + ${mod} = ${roll.total + mod}, you regain ${healed} HP.`);
     return `${c.name} casts ${spell.name} and regains ${healed} HP.`;
   }
+  if (s.grid && spell.area) return castArea(s, c, spell, lvl, slotNote, scale, dice, detail, dir);
   if (!target) return `${c.name} casts ${spell.name}, but there's no one to target.`;
   if (spell.shape === "auto") {
     const darts = (spell.darts ?? 1) + upcast;
@@ -343,25 +480,33 @@ function castSpell(s: SkirmishState, c: SkirmishCharacter, spell: SkirmishSpell,
   if (spell.shape === "attack") {
     const bonus = spellAttackBonus(c, c.class);
     const adv = s.classCombat.hidden ? 1 : 0;
-    const rolls = adv ? [dice.d(20), dice.d(20)] : [dice.d(20)];
-    const kept = Math.max(...rolls);
+    const dis = geo?.disadvantage.length ?? 0;
+    const mode = combineRollMode(adv, dis);
+    const rolls = mode === "normal" ? [dice.d(20)] : [dice.d(20), dice.d(20)];
+    const kept = mode === "advantage" ? Math.max(...rolls) : mode === "disadvantage" ? Math.min(...rolls) : rolls[0];
     const crit = kept === 20;
     const total = kept + bonus;
-    const hit = crit || (kept !== 1 && total >= target.ac);
+    const ac = target.ac + (geo?.coverAC ?? 0);
+    const acText = geo?.coverAC ? `AC ${ac} (half cover behind ${geo.coverFrom})` : `AC ${ac}`;
+    const hit = crit || (kept !== 1 && total >= ac);
     s.classCombat.hidden = false;
-    const rt = rolls.length > 1 ? `2d20 advantage (${rolls.join(", ")} → ${kept})` : `d20 (${kept})`;
+    if (dis) detail.push(`Disadvantage: ${geo!.disadvantage.join("; ")}.`);
+    const rt = rolls.length > 1 ? `2d20 ${mode} (${rolls.join(", ")} → ${kept})` : `d20 (${kept})`;
     if (!hit) {
-      detail.push(`${spell.name}${slotNote}: spell attack ${rt} + ${bonus} = ${total} vs AC ${target.ac}: miss.`);
+      detail.push(`${spell.name}${slotNote}: spell attack ${rt} + ${bonus} = ${total} vs ${acText}: miss.`);
       return `${c.name}'s ${spell.name} misses ${target.name}.`;
     }
     const dmg = rollExpr(scale(spell.dice, 1), dice, crit);
-    detail.push(`${spell.name}${slotNote}: spell attack ${rt} + ${bonus} = ${total} vs AC ${target.ac}: ${crit ? "CRITICAL HIT" : "hit"}, ${dmg.text} = ${dmg.total} ${spell.damageType}.`);
+    detail.push(`${spell.name}${slotNote}: spell attack ${rt} + ${bonus} = ${total} vs ${acText}: ${crit ? "CRITICAL HIT" : "hit"}, ${dmg.text} = ${dmg.total} ${spell.damageType}.`);
     damageEnemy(s, target, dmg.total, spell.damageType ?? "force", crit, dice, detail);
     return `${c.name}'s ${spell.name} hits ${target.name} for ${dmg.total}.`;
   }
   // Saving throw spells. Monster save bonus: Dex uses its Dex modifier, others +0 (SRD stat blocks list few save proficiencies at these CRs).
   const dc = spellSaveDC(c, c.class);
-  const saveMod = spell.save === "dexterity" ? target.dexMod : 0;
+  // Half cover adds +2 to Dexterity saves too (SRD "Cover").
+  const coverSave = spell.save === "dexterity" && geo?.coverAC ? geo.coverAC : 0;
+  if (coverSave) detail.push(`${target.name} has half cover behind ${geo!.coverFrom}: +${coverSave} to its Dexterity save.`);
+  const saveMod = (spell.save === "dexterity" ? target.dexMod : 0) + coverSave;
   const r = dice.d(20);
   const saved = r + saveMod >= dc;
   const dmg = rollExpr(scale(spell.dice, 1), dice);
@@ -370,6 +515,47 @@ function castSpell(s: SkirmishState, c: SkirmishCharacter, spell: SkirmishSpell,
   if (amount > 0) damageEnemy(s, target, amount, spell.damageType ?? "force", false, dice, detail);
   if (!saved && spell.mockery && target.status === "active") target.mocked = true;
   return amount > 0 ? `${c.name}'s ${spell.name} deals ${amount} to ${target.name}.` : `${target.name} shrugs off ${spell.name}.`;
+}
+
+/**
+ * Tactical mode: an area spell on the battle map (Thunderwave's 15-foot cube
+ * from the caster). One damage roll; each creature inside saves on its own;
+ * those who fail are pushed away.
+ */
+function castArea(
+  s: SkirmishState, c: SkirmishCharacter, spell: SkirmishSpell, lvl: number, slotNote: string,
+  scale: (expr: string, extraPerLevel: number) => string, dice: Dice, detail: string[], dir?: Direction | null,
+): string {
+  const g = s.grid!;
+  const me = tokenById(g, PC_TOKEN)!;
+  const area = spell.area!;
+  const make = (d: Direction) => ({ shape: "cube" as const, origin: { x: me.x, y: me.y }, sizeFt: area.sizeFt, dir: d });
+  const chosen = dir && DIRECTIONS.includes(dir) ? dir : bestDirection(g, me, make, (t) => t.side === "foe").dir;
+  const caught = tokensInTemplate(g, make(chosen)).filter((t) => t.side === "foe");
+  const names: Record<string, string> = { n: "north", ne: "north-east", e: "east", se: "south-east", s: "south", sw: "south-west", w: "west", nw: "north-west" };
+  detail.push(`${spell.name}${slotNote}: a ${area.sizeFt}-ft cube spreads ${names[chosen]} from you.`);
+  if (!caught.length) return `${c.name}'s ${spell.name} booms across empty ground.`;
+  const dc = spellSaveDC(c, c.class);
+  const dmg = rollExpr(scale(spell.dice, 1), dice);
+  detail.push(`Damage: ${dmg.text} = ${dmg.total} ${spell.damageType}, DC ${dc} ${spell.save} save for each creature inside.`);
+  const hits: string[] = [];
+  for (const t of caught) {
+    const e = s.enemies.find((x) => x.id === t.id);
+    if (!e || e.status !== "active") continue;
+    const saveMod = spell.save === "dexterity" ? e.dexMod : 0;
+    const r = dice.d(20);
+    const saved = r + saveMod >= dc;
+    const amount = saved ? (spell.halfOnSave ? Math.floor(dmg.total / 2) : 0) : dmg.total;
+    detail.push(`${e.name}: d20 (${r}) ${saveMod >= 0 ? "+" : "−"} ${Math.abs(saveMod)} = ${r + saveMod}: ${saved ? "saves" : "fails"}, ${amount} ${spell.damageType}.`);
+    if (amount > 0) damageEnemy(s, e, amount, spell.damageType ?? "force", false, dice, detail);
+    if (!saved && area.pushFt && e.status === "active") {
+      const pushed = pushAway(g, e.id, me, area.pushFt);
+      if (pushed) detail.push(`${e.name} is pushed ${pushed} ft away.`);
+    }
+    hits.push(`${e.name} (${amount})`);
+  }
+  syncTokens(s);
+  return `${c.name}'s ${spell.name} catches ${hits.join(", ")}.`;
 }
 
 /**
@@ -385,14 +571,92 @@ export function playerTurn(prev: SkirmishState, c: SkirmishCharacter, req: Playe
   const said: string[] = [];
   const char = { ...c, hitPoints: s.pc.hp };
 
+  // Tactical mode: a fresh turn on the battle map. Dash and Disengage are
+  // taken before you move, so they count for the whole move.
+  const g = s.grid;
+  const me = g ? tokenById(g, PC_TOKEN) : undefined;
+  const gridRules = new Set<string>();
+  if (g && me) {
+    startGridTurn(g, PC_TOKEN);
+    me.dashed = req.action === "dash" || req.bonus === "cunning_dash" || req.bonus === "step_of_the_wind";
+    me.disengaged = req.action === "disengage" || req.bonus === "cunning_disengage" || req.bonus === "step_of_the_wind";
+  }
+
   if (s.pc.prone) {
     s.pc.prone = false;
+    if (me) me.movedFt += s.pc.speed - Math.floor(s.pc.speed / 2 / 5) * 5;
     detail.push("You stand up, using half your movement.");
   }
 
   const live = activeEnemies(s);
   const target = live.find((e) => e.id === req.targetId) ?? live[0];
   const spells = spellsFor(c.class, c.level, ctx.knownSpells);
+
+  /** Walk to a square; enemies whose reach you leave get their opportunity attacks first. */
+  const walk = (dest: Cell, label: string): string | null => {
+    if (!g || !me) return null;
+    const plan = planMove(g, PC_TOKEN, dest);
+    if (!plan.ok) return plan.error ?? "You can't move there.";
+    if (!plan.path.length) return null;
+    const from = { x: me.x, y: me.y };
+    const before = me.movedFt;
+    let upTo: number | undefined;
+    for (const oa of plan.provokes) {
+      const foe = s.enemies.find((x) => x.id === oa.attackerId);
+      const tok = tokenById(g, oa.attackerId);
+      if (!foe || !tok || !foe.attacks.some((a) => !isRangedAttackName(a.name))) continue;
+      tok.reactionUsed = true;
+      gridRules.add("opportunity_attack");
+      monsterTurn(s, foe, c, dice, true);
+      if (s.pc.hp <= 0) { upTo = oa.atStep + 1; break; }
+    }
+    applyMove(g, PC_TOKEN, plan, upTo);
+    gridRules.add("movement");
+    if (me.movedFt > before) detail.push(`${label}: you move ${describeMove(from, me, me.movedFt - before)}${me.dashed ? " (dashing)" : ""}.`);
+    return null;
+  };
+
+  /** How you'd attack the target: melee reach, or a range band. */
+  const weapon = weaponProfile(c.equippedWeapon);
+  const mainSpell = req.action === "spell" ? spells.find((x) => x.id === req.spellId && !x.bonusAction) : undefined;
+  const bandFor = (): { ranged: { normalFt: number; longFt: number } | null; ignoreCover?: boolean } | null => {
+    if (req.action === "attack") return { ranged: weapon.ranged ? weaponRange(weapon.name) : null };
+    if (mainSpell && mainSpell.shape !== "heal" && !mainSpell.area && mainSpell.rangeFt > 0) {
+      return { ranged: { normalFt: mainSpell.rangeFt, longFt: mainSpell.rangeFt }, ignoreCover: mainSpell.ignoreCover };
+    }
+    return null;
+  };
+
+  if (g && me) {
+    if (req.move) {
+      const err = walk(req.move, "Movement");
+      if (err) return { state: prev, effects, error: err };
+      if (s.status !== "active") return { state: s, effects: { ...effects, rulesFired: Array.from(gridRules) } };
+    } else if (req.autoMove !== false && target && !req.flee) {
+      // Text view: step into reach or range of the target, as a DM would narrate it.
+      const band = bandFor();
+      const wantsTarget = band != null || req.action === "dash" || (mainSpell?.area != null);
+      const inPlace = band ? attackGeometry(g, PC_TOKEN, target.id, band).ok
+        : mainSpell?.area ? distanceFt(me, tokenById(g, target.id)!) <= 5 : false;
+      if (wantsTarget && !inPlace) {
+        const plan = approach(g, PC_TOKEN, target.id, { ranged: band?.ranged ?? null });
+        if (plan.plan.ok && plan.plan.path.length) {
+          walk(plan.dest, "Closing in");
+          if (s.status !== "active") return { state: s, effects: { ...effects, rulesFired: Array.from(gridRules) } };
+        }
+      }
+    }
+    // In range now? If not, say how far and keep the turn.
+    const band = bandFor();
+    if (band && target) {
+      const geo = attackGeometry(g, PC_TOKEN, target.id, band);
+      if (!geo.ok) {
+        if (me.movedFt === 0 || req.move) return { state: prev, effects, error: geo.error };
+        return { state: prev, effects, error: `${geo.error} You can only get ${distanceFt(me, tokenById(g, target.id)!)} ft away this turn: take the Dash action to close the distance.` };
+      }
+      if (band.ranged) gridRules.add("ranged_attack");
+    }
+  }
 
   // Bonus-action spell first. If you cast one, your action can only be a cantrip (PHB, "Bonus Action" casting).
   if (req.bonusSpellId) {
@@ -422,7 +686,10 @@ export function playerTurn(prev: SkirmishState, c: SkirmishCharacter, req: Playe
       effects.slotsUsed.push(lvl);
     }
     s.classCombat = { ...s.classCombat, dodging: false, reckless: false, disengaged: false };
-    said.push(castSpell(s, char, sp, lvl, target, dice, detail));
+    const band = bandFor();
+    const geo = g && band && target ? attackGeometry(g, PC_TOKEN, target.id, band) : null;
+    if (sp.area && g) gridRules.add("area_of_effect");
+    said.push(castSpell(s, char, sp, lvl, target, dice, detail, geo, req.direction ?? null));
   } else if (req.action === "potion") {
     // Drinking a potion takes your action (SRD 5.1); a bonus action (Second Wind) still works.
     const p = ctx.potion;
@@ -465,6 +732,13 @@ export function playerTurn(prev: SkirmishState, c: SkirmishCharacter, req: Playe
         allyEngaged: false,
         spellSlotsAvailable: ctx.slotFree,
         d: dice.d,
+        positional: g ? (name, w) => {
+          const t = s.enemies.find((e) => e.name === name);
+          if (!t) return { disadvantage: [], coverAC: 0 };
+          const geo = attackGeometry(g, PC_TOKEN, t.id, { ranged: w.ranged ? weaponRange(w.name) : null });
+          if (!geo.ok) return { error: geo.error, disadvantage: [], coverAC: 0 };
+          return { disadvantage: geo.disadvantage, coverAC: geo.coverAC, coverFrom: geo.coverFrom };
+        } : undefined,
       },
     );
     if (!r.ok) return { state: prev, effects, error: r.error };
@@ -483,7 +757,15 @@ export function playerTurn(prev: SkirmishState, c: SkirmishCharacter, req: Playe
       || req.bonus === "cunning_dash" || req.bonus === "cunning_disengage" || req.bonus === "step_of_the_wind";
   }
 
+  syncTokens(s);
+  if (g && req.moveAfter && s.status === "active") {
+    const err = walk(req.moveAfter, "Then");
+    if (err) return { state: prev, effects, error: err };
+  }
+  effects.rulesFired = Array.from(new Set(effects.rulesFired.concat(Array.from(gridRules))));
+
   s.log.push({ round: s.round, who: "pc", text: said.filter(Boolean).join(" "), detail });
+  if (s.status !== "active") return { state: s, effects };
 
   // Fleeing
   if (req.flee) {
@@ -493,9 +775,14 @@ export function playerTurn(prev: SkirmishState, c: SkirmishCharacter, req: Playe
     const dashed = req.action === "dash" || req.bonus === "cunning_dash" || (req.bonus === "step_of_the_wind");
     if (!disengaged) {
       fleeDetail.push("You run without disengaging: each enemy next to you gets an opportunity attack.");
-      for (const e of activeEnemies(s)) {
-        const single = { ...e, attacks: e.attacks.slice(0, 1) };
-        monsterTurn(s, single as SkirmishEnemy, c, dice);
+      const inReach = (e: SkirmishEnemy) => {
+        if (!g || !me) return true;
+        const t = tokenById(g, e.id);
+        return !!t && !t.reactionUsed && distanceFt(t, me) <= t.reachFt && e.attacks.some((a) => !isRangedAttackName(a.name));
+      };
+      for (const e of activeEnemies(s).filter(inReach)) {
+        if (g) monsterTurn(s, e, c, dice, true);
+        else monsterTurn(s, { ...e, attacks: e.attacks.slice(0, 1) } as SkirmishEnemy, c, dice);
         if (s.status !== "active") return { state: s, effects };
       }
     }
@@ -533,6 +820,9 @@ export function playerTurn(prev: SkirmishState, c: SkirmishCharacter, req: Playe
 /** Which actions to offer, given the character (for the UI). */
 export function turnOptions(c: SkirmishCharacter, knownSpells?: string[] | null) {
   return {
-    spells: spellsFor(c.class, c.level, knownSpells).map((sp) => ({ id: sp.id, name: sp.name, level: sp.level, bonusAction: !!sp.bonusAction, text: sp.text })),
+    spells: spellsFor(c.class, c.level, knownSpells).map((sp) => ({
+      id: sp.id, name: sp.name, level: sp.level, bonusAction: !!sp.bonusAction, text: sp.text,
+      rangeFt: sp.rangeFt, ignoreCover: !!sp.ignoreCover, area: sp.area ?? null, heal: sp.shape === "heal",
+    })),
   };
 }

@@ -68,6 +68,13 @@ export const ENGAGEMENT_FLAGS = {
   alignmentCompass: true,
   /** Background features (Shelter of the Faithful, Criminal Contact...) offered when the scene fits. */
   backgroundFeatures: true,
+  /**
+   * Tactical mode: fights are laid out on a battle map (shared/rules/grid.ts)
+   * with movement, reach, opportunity attacks, range, cover and area spells
+   * resolved by position. Off by default; a campaign's owner turns it on from
+   * the Presentation setting. Each player can still view a fight as text.
+   */
+  tacticalGrid: false,
 } as const;
 
 export type EngagementFlag = keyof typeof ENGAGEMENT_FLAGS;
@@ -155,9 +162,13 @@ export function globalFlags(envList?: string | null): EngagementFlags {
   return out;
 }
 
-/** Every flag on: used for learning-path one-shots, which exist to show the new systems. */
+/**
+ * Every flag on: used for learning-path one-shots, which exist to show the new
+ * systems. Tactical mode is a way of showing a fight, chosen by the player,
+ * so it stays at its default.
+ */
 export function allFlagsOn(): EngagementFlags {
   const out = { ...ENGAGEMENT_FLAGS } as EngagementFlags;
-  for (const k of Object.keys(out) as EngagementFlag[]) out[k] = true;
+  for (const k of Object.keys(out) as EngagementFlag[]) if (k !== "tacticalGrid") out[k] = true;
   return out;
 }

@@ -26,6 +26,17 @@ import { checkModifier } from "@shared/rules/checks";
 import { statBlockFor } from "./monsterRound";
 import { potionsOnHand, healingOptions, woundState, HEALING_SPELLS, SHOP_PRICE } from "@shared/rules/healing";
 import { drinkPotion } from "../storyHealing";
+import {
+  type Cell, type TacticalGrid, applyMove, approach, attackGeometry, cloneGrid, describeMove, isRangedAttackName, planMove,
+  tokenById, weaponRange, weaponReach,
+} from "@shared/rules/grid";
+import { foeTokenId, opportunityStrike, partyTokenId, writeZones } from "../tactical/campaign";
+import { campaignGrid } from "../tactical/load";
+
+const cellOf = (v: unknown): Cell | null => {
+  const o = v as any;
+  return o && Number.isInteger(o.x) && Number.isInteger(o.y) ? { x: o.x, y: o.y } : null;
+};
 
 const parseState = (raw: unknown): any => {
   if (typeof raw === "string") { try { return JSON.parse(raw); } catch { return {}; } }
@@ -56,7 +67,7 @@ async function load(req: Request, res: Response) {
     npcs.some((n) => (n.role === "companion" || n.role === "ally") && (n.status ?? "conscious") === "conscious") ||
     participants.some((p: any) => p.characterId && p.characterId !== character.id);
   const slots = await storage.getCharacterSpellSlots(character.id);
-  return { userId, campaignId, character, session, storyState, enemies, allyEngaged, slots };
+  return { userId, campaignId, character, session, storyState, enemies, allyEngaged, slots, flags };
 }
 
 const slotFree = (slots: any, level: number) => !!slots && (slots[`slotsLevel${level}Max`] ?? 0) > (slots[`slotsLevel${level}Used`] ?? 0);
@@ -72,7 +83,20 @@ export function registerCombatRoutes(app: Express) {
       const weapon = weaponProfile(c.equippedWeapon);
       const combat: ClassCombatState = ctx.storyState.classCombat ?? {};
       const sneak = sneakAttackEligibility({ className: c.class, weapon, advantage: !!combat.hidden, disadvantage: false, allyAdjacent: ctx.allyEngaged, usedThisTurn: false });
+      // Tactical mode: the battle map, built the first time anyone asks during a fight.
+      let tactical: { grid: TacticalGrid; me: string; reachFt: number; range: { normalFt: number; longFt: number } | null } | null = null;
+      if (ctx.flags.tacticalGrid) {
+        const grid = await campaignGrid(ctx.campaignId, ctx.storyState);
+        if (grid) {
+          writeZones(grid, ctx.storyState.combatants, partyTokenId(c.id));
+          if (ctx.session && JSON.stringify(grid) !== JSON.stringify(ctx.storyState.tactical)) {
+            await storage.updateSessionStoryState(ctx.campaignId, ctx.session.sessionNumber, { ...ctx.storyState, tactical: grid });
+          }
+          tactical = { grid, me: partyTokenId(c.id), reachFt: weaponReach(c.equippedWeapon), range: weapon.ranged ? weaponRange(weapon.name) : null };
+        }
+      }
       res.json({
+        tactical,
         weapon,
         attacksPerAction: attacksPerAction(c.class, c.level || 1),
         bonusActions: availableBonusActions(c.class, ids).map((b) => ({ id: b, usesLeft: features.find((f) => f.id === ({ second_wind: "second_wind", rage: "rage", flurry_of_blows: "ki", patient_defense: "ki", step_of_the_wind: "ki", bardic_inspiration: "bardic_inspiration" } as any)[b])?.usesRemaining ?? null })),
@@ -123,6 +147,78 @@ export function registerCombatRoutes(app: Express) {
       const feature = typeof body.featureId === "string" ? battlefield.find((f) => f.id === body.featureId) : undefined;
       const d = (n: number) => 1 + Math.floor(Math.random() * n);
 
+      // Tactical mode: move first (Dash and Disengage count for the whole move),
+      // taking opportunity attacks from any enemy whose reach you leave.
+      const moveLines: string[] = [];
+      const gridRules: string[] = [];
+      const myId = partyTokenId(c.id);
+      const grid = ctx.flags.tacticalGrid ? await campaignGrid(ctx.campaignId, ctx.storyState) : null;
+      const weaponNow = weaponProfile(c.equippedWeapon);
+      const band = weaponNow.ranged ? weaponRange(weaponNow.name) : null;
+      const attackTarget = body.action === "attack" && !feature
+        ? (typeof body.targetName === "string" ? ctx.enemies.find((e: any) => e.name.toLowerCase() === body.targetName.toLowerCase()) : null)
+          ?? ctx.enemies.find((e: any) => (e.currentHp ?? 1) > 0 && !/defeated|fled|surrender/.test(String(e.status ?? "")))
+        : null;
+      const me = grid ? tokenById(grid, myId) : undefined;
+      if (grid && me) {
+        me.dashed = !!me.dashed || body.action === "dash" || body.bonus === "cunning_dash" || body.bonus === "step_of_the_wind";
+        me.disengaged = !!me.disengaged || body.action === "disengage" || body.bonus === "cunning_disengage" || body.bonus === "step_of_the_wind";
+        let dest = cellOf(body.move);
+        if (!dest && body.autoMove !== false && attackTarget) {
+          // Text view: step into reach or range of the target, as a DM would narrate it.
+          const tid = foeTokenId(attackTarget.name);
+          if (tokenById(grid, tid) && !attackGeometry(grid, myId, tid, { ranged: band }).ok) {
+            const a = approach(grid, myId, tid, { ranged: band });
+            if (a.plan.ok && a.plan.path.length) dest = a.dest;
+          }
+        }
+        if (dest) {
+          const plan = planMove(grid, myId, dest);
+          if (!plan.ok) return res.status(400).json({ message: plan.error });
+          if (attackTarget) {
+            // Check the attack works from there before anyone takes a swing at you.
+            const sim = cloneGrid(grid);
+            applyMove(sim, myId, plan);
+            const geo = attackGeometry(sim, myId, foeTokenId(attackTarget.name), { ranged: band });
+            if (!geo.ok) return res.status(400).json({ message: geo.error });
+          }
+          let hp = c.hitPoints ?? 0;
+          let upTo: number | undefined;
+          const strikes: string[] = [];
+          for (const oa of plan.provokes) {
+            const foe = ctx.enemies.find((e: any) => foeTokenId(e.name) === oa.attackerId);
+            if (!foe) continue;
+            const block = statBlockFor(foe);
+            const melee = block ? block.attacks.find((a) => !isRangedAttackName(a.name)) : null;
+            if (block && !melee) continue;
+            tokenById(grid, oa.attackerId)!.reactionUsed = true;
+            const r = opportunityStrike({ name: foe.name, attack: melee, attackBonus: foe.attackBonus, damageRoll: foe.damageRoll }, { name: c.name, armorClass: c.armorClass ?? 10 }, d);
+            strikes.push(r.line);
+            gridRules.push("opportunity_attack");
+            hp = Math.max(0, hp - r.damage);
+            if (hp <= 0) { upTo = oa.atStep + 1; break; }
+          }
+          const from = { x: me.x, y: me.y };
+          const before = me.movedFt;
+          applyMove(grid, myId, plan, upTo);
+          if (me.movedFt > before) moveLines.push(`Movement: you move ${describeMove(from, me, me.movedFt - before)}${me.dashed ? " (dashing)" : ""}.`);
+          moveLines.push(...strikes);
+          gridRules.push("movement");
+          if (hp !== (c.hitPoints ?? 0)) {
+            await storage.updateCharacter(c.id, { hitPoints: hp } as Partial<Character>);
+            c.hitPoints = hp;
+          }
+          if (hp <= 0) {
+            writeZones(grid, ctx.storyState.combatants, myId);
+            if (ctx.session) await storage.updateSessionStoryState(ctx.campaignId, ctx.session.sessionNumber, { ...ctx.storyState, tactical: grid });
+            return res.status(409).json({ message: `${c.name} is cut down by opportunity attacks while moving and falls unconscious.`, breakdown: moveLines });
+          }
+        }
+        ctx.storyState.tactical = grid;
+        writeZones(grid, ctx.storyState.combatants, myId);
+        if (band && attackTarget) gridRules.push("ranged_attack");
+      }
+
       // Danger spec 4.2: a push hazard or an interactable IS the action this turn.
       if (feature && feature.kind !== "cover") {
         const fr = useFeature(feature, {
@@ -139,6 +235,7 @@ export function registerCombatRoutes(app: Express) {
           dice: { d },
         });
         if (!fr.ok) return res.status(400).json({ message: fr.error });
+        fr.breakdown.unshift(...moveLines);
         const nextBattlefield = battlefield.map((f) => (f.id === feature.id && fr.spent ? { ...f, spent: true } : f));
         if (ctx.session) {
           await storage.updateSessionStoryState(ctx.campaignId, ctx.session.sessionNumber, { ...ctx.storyState, battlefield: nextBattlefield });
@@ -195,7 +292,9 @@ export function registerCombatRoutes(app: Express) {
           ? await drinkPotion(c, pick)
           : { rolls: [], total: 0, healed: 0, hpAfter: c.hitPoints ?? 0, left: potionsOnHand((c as any).consumables).reduce((a, p) => a + p.quantity, 0), revived: false };
         const summary = `${c.name} ${swHealed ? "catches a second wind and " : ""}drinks a ${pick.kind.name}, regaining ${swHealed + r.healed} HP (${r.hpAfter}/${c.maxHitPoints}).`;
+        if (grid && ctx.session) await storage.updateSessionStoryState(ctx.campaignId, ctx.session.sessionNumber, { ...ctx.storyState });
         const breakdown = [
+          ...moveLines,
           ...(swLine ? [swLine] : []),
           r.rolls.length
             ? `Action, drink a potion: ${pick.dice}+${pick.bonus} = ${r.rolls.join(" + ")} + ${pick.bonus} = ${r.total} HP${r.total > r.healed ? ` (${r.healed} needed to reach full)` : ""}.`
@@ -239,9 +338,17 @@ export function registerCombatRoutes(app: Express) {
           allyEngaged: ctx.allyEngaged,
           spellSlotsAvailable: (l) => slotFree(ctx.slots, l),
           d: (n) => 1 + Math.floor(Math.random() * n),
+          positional: grid && me ? (name, w) => {
+            if (!tokenById(grid, foeTokenId(name))) return { disadvantage: [], coverAC: 0 };
+            const geo = attackGeometry(grid, myId, foeTokenId(name), { ranged: w.ranged ? weaponRange(w.name) : null });
+            if (!geo.ok) return { error: geo.error, disadvantage: [], coverAC: 0 };
+            return { disadvantage: geo.disadvantage, coverAC: geo.coverAC, coverFrom: geo.coverFrom };
+          } : undefined,
         },
       );
       if (!r.ok) return res.status(400).json({ message: r.error });
+      r.breakdown.unshift(...moveLines);
+      r.rulesFired.push(...gridRules);
 
       // Spend resources and heal now; damage to enemies is applied by the turn route from the token.
       const nextFeatures = features.map((f) =>

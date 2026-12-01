@@ -37,6 +37,8 @@ import { pickBattlefield } from "@shared/rules/battlefield";
 import { alignmentPromptLine } from "@shared/rules/alignment";
 import { backgroundFeatureFor } from "@shared/rules/backgrounds";
 import { processMonsterRound } from "./play/combat/monsterRound";
+import type { TacticalGrid } from "@shared/rules/grid";
+import { monsterSpatial, newRound, partyIdsByName, partyTokenId, writeZones } from "./play/tactical/campaign";
 import { registerTableRoutes } from "./play/table/routes";
 import { registerCompanionRoutes } from "./play/companions/routes";
 import { fastRoundAdvancement, fastRoundNarrative, isFastRound } from "./play/combat/fastRound";
@@ -22233,6 +22235,12 @@ ${cachedNarrative}
         delete (mergedStoryState as any).twistUsed;
         delete (mergedStoryState as any).combatTheme;
       }
+      // Tactical mode: the battle map lasts exactly as long as the fight.
+      if (turnFlags.tacticalGrid && combatIsOn && combatWasOn && sessionStoryState.tactical) {
+        (mergedStoryState as any).tactical = sessionStoryState.tactical;
+      } else {
+        delete (mergedStoryState as any).tactical;
+      }
       if (!combatWasOn && combatIsOn) {
         (mergedStoryState as any).combatStartedAt = Date.now();
         (mergedStoryState as any).combatStartSource = turnDanger.plan?.kind === 'skirmish'
@@ -22799,11 +22807,14 @@ ${cachedNarrative}
               // party once per round rather than once per player (see above).
               // Danger spec Phases 2-3: SRD stat blocks, role tactics and telegraphed specials.
               const storyEnemyByName = new Map<string, any>(storyEnemies.map((e: any) => [e.name, e]));
+              // Tactical mode: monsters walk the battle map before they attack.
+              const battleMap = turnFlags.tacticalGrid ? (mergedStoryState as any).tactical as TacticalGrid | undefined : undefined;
               const monsterRound = partyRoundComplete && turnFlags.dangerPacing
                 ? processMonsterRound(
                     enemyCombatants.map((c) => ({ ...c, srdKey: storyEnemyByName.get(c.name)?.srdKey, tactics: storyEnemyByName.get(c.name)?.tactics })),
                     partyMembers,
                     {
+                      spatial: battleMap ? monsterSpatial(battleMap, partyIdsByName(battleMap)) : undefined,
                       leadName: character.name,
                       saves: (name, ability) => {
                         if (name === character.name) {
@@ -22815,6 +22826,11 @@ ${cachedNarrative}
                     },
                   )
                 : null;
+              if (battleMap && partyRoundComplete) {
+                // A new round on the map: movement, Dash, Disengage and reactions reset.
+                newRound(battleMap);
+                writeZones(battleMap, mergedStoryState.combatants as any[], partyTokenId(character.id));
+              }
               if (monsterRound) {
                 for (const c of (mergedStoryState.combatants as any[]) ?? []) {
                   if (monsterRound.tactics[c?.name]) c.tactics = monsterRound.tactics[c.name];

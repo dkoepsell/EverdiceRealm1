@@ -6,7 +6,10 @@
  * feature applies. Resolved on the server; the signed result submits the turn.
  */
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { BattleMap } from "@/components/tactical/BattleMap";
+import { CombatViewToggle, useCombatView } from "@/components/tactical/CombatViewToggle";
+import { type Cell, type TacticalGrid, movementBudget, tokenById } from "@shared/rules/grid";
 import { FlaskConical, Flag, HeartPulse, Shield, Swords } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiRequest } from "@/lib/queryClient";
@@ -38,6 +41,8 @@ interface Options {
   /** Danger spec 4.2: cover and things to use. Absent on older servers. */
   battlefield?: { id: string; name: string; kind: "cover" | "push_hazard" | "interactable"; detail: string; cover?: number; spent?: boolean }[];
   cover?: number;
+  /** Tactical mode: the battle map, your token on it, your weapon's reach and range. Absent or null in theater of the mind. */
+  tactical?: { grid: TacticalGrid; me: string; reachFt: number; range: { normalFt: number; longFt: number } | null } | null;
   /** How hurt this character is and what they can heal with. */
   vitals?: {
     hp: number;
@@ -70,7 +75,13 @@ export function CombatTurnPanel({
   onResolved: (actionText: string, r: ClassTurnResult) => void;
 }) {
   const qs = characterId ? `?characterId=${characterId}` : "";
-  const { data: opt } = useQuery<Options>({ queryKey: [`/api/campaigns/${campaignId}/combat-action/options${qs}`], staleTime: 0 });
+  const optionsKey = [`/api/campaigns/${campaignId}/combat-action/options${qs}`];
+  const qc = useQueryClient();
+  const { data: opt } = useQuery<Options>({ queryKey: optionsKey, staleTime: 0 });
+  // Tactical mode: the square you'll walk to before your action, and whether you're previewing a Dash or Disengage.
+  const [dest, setDest] = useState<Cell | null>(null);
+  const [prep, setPrep] = useState<"dash" | "disengage" | null>(null);
+  const [view, setView] = useCombatView();
   const [target, setTarget] = useState<string | null>(null);
   const [bonus, setBonus] = useState<string | null>(null);
   const [reckless, setReckless] = useState(false);
@@ -94,6 +105,10 @@ export function CombatTurnPanel({
   const danger = vit && (vit.state === "bloodied" || vit.state === "critical");
   const spellOption = vit?.options.find((o) => o.id === "spell");
   const coverFeature = field.find((f) => f.id === coverId && f.kind === "cover");
+  const tac = opt.tactical ?? null;
+  const onMap = !!tac && view === "map";
+  const myToken = tac ? tokenById(tac.grid, tac.me) : undefined;
+  const foeId = (name: string) => `foe:${name}`;
 
   async function act(action: string, featureId?: string, item?: string) {
     setBusy(true);
@@ -104,6 +119,8 @@ export function CombatTurnPanel({
         action, bonus: feature ? null : bonus, targetName: tgt?.name, reckless, actionSurge: surge, smiteSlot: smite, characterId,
         featureId: feature?.id ?? coverFeature?.id ?? undefined,
         item,
+        // The map sends its own move; the text view lets the server step you into reach.
+        ...(onMap ? { move: dest, autoMove: false } : {}),
       });
       const body = (await res.json()) as ClassTurnResult;
       audioEngine.playSfx(body.hit ? "hit" : action === "attack" ? "miss" : "dice");
@@ -118,11 +135,12 @@ export function CombatTurnPanel({
           ? `Attack ${tgt?.name ?? "the enemy"} with ${opt!.weapon.name}${bonus ? ` (${BONUS_LABEL[bonus]})` : ""}${fromCover}`
           : `${action.charAt(0).toUpperCase()}${action.slice(1)}${bonus ? ` and ${BONUS_LABEL[bonus]}` : ""}${fromCover}`;
       onResolved(text, body);
-      setBonus(null); setReckless(false); setSurge(false); setSmite(null); setCoverId(null);
+      setBonus(null); setReckless(false); setSurge(false); setSmite(null); setCoverId(null); setDest(null); setPrep(null);
     } catch (e) {
       setError((e as Error)?.message?.replace(/^\d+:\s*/, "") || "Couldn't resolve your turn.");
     } finally {
       setBusy(false);
+      if (tac) qc.invalidateQueries({ queryKey: optionsKey });
     }
   }
 
@@ -182,8 +200,29 @@ export function CombatTurnPanel({
         })}
       </div>
 
+      {tac && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-stone-400">Tactical mode</span>
+          <CombatViewToggle view={view} onChange={setView} />
+        </div>
+      )}
+      {onMap && tac && (
+        <BattleMap
+          grid={tac.grid}
+          meId={tac.me}
+          targetId={tgt ? foeId(tgt.name) : null}
+          onPickTarget={(id) => setTarget(id.replace(/^foe:/, ""))}
+          destination={dest}
+          onPickDestination={setDest}
+          attack={{ ranged: tac.range }}
+          dashing={prep === "dash" || bonus === "cunning_dash" || bonus === "step_of_the_wind"}
+          disengaging={prep === "disengage" || bonus === "cunning_disengage" || bonus === "step_of_the_wind"}
+          disabled={disabled || busy}
+        />
+      )}
+
       <div className="grid grid-cols-4 gap-1.5 text-center text-xs">
-        {[["Action", surge ? "2 (Surge)" : "ready"], ["Bonus", bonus ? BONUS_LABEL[bonus] : "ready"], ["Move", "30 ft"], ["Reaction", "held"]].map(([k, v]) => (
+        {[["Action", surge ? "2 (Surge)" : "ready"], ["Bonus", bonus ? BONUS_LABEL[bonus] : "ready"], ["Move", myToken ? `${movementBudget(myToken)} ft` : "30 ft"], ["Reaction", myToken?.reactionUsed ? "used" : "held"]].map(([k, v]) => (
           <div key={k} className="rounded-lg border border-stone-700 bg-stone-900 py-1.5"><div className="font-semibold">{k}</div><div className="text-stone-400">{v}</div></div>
         ))}
       </div>
@@ -218,7 +257,13 @@ export function CombatTurnPanel({
         </button>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {["dodge", "disengage", "dash", "help", "shove"].map((a) => (
-            <Button key={a} size="sm" variant="outline" className="h-8 capitalize" disabled={disabled || busy} onClick={() => act(a)}>{a}</Button>
+            <Button key={a} size="sm" variant="outline" className="h-8 capitalize" disabled={disabled || busy} onClick={() => act(a)}
+              onMouseEnter={() => onMap && (a === "dash" || a === "disengage") && setPrep(a)}
+              onMouseLeave={() => onMap && setPrep(null)}
+              onFocus={() => onMap && (a === "dash" || a === "disengage") && setPrep(a)}
+              onBlur={() => onMap && setPrep(null)}>
+              {a}{onMap && dest && (a === "dash" || a === "disengage") ? " there" : ""}
+            </Button>
           ))}
           {vit && (
             <Button size="sm" variant="outline" className="h-8 border-red-700 text-red-200" disabled={disabled || busy || !potion || !hurt}
