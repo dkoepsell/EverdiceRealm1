@@ -42,6 +42,18 @@ export interface EmailState {
   reengagementCount?: number;
 }
 
+/**
+ * "It's your turn" alerts (server/lib/turnAlerts.ts). Both channels default
+ * on; they only fire in campaigns whose owner switched on the turnAlerts flag,
+ * and never while you're looking at the game.
+ */
+export interface TurnAlertPrefs {
+  /** Email me when a turn-based campaign passes the turn to me. */
+  email?: boolean;
+  /** Mention me in the campaign's Discord channel. */
+  discord?: boolean;
+}
+
 export interface OnboardingState {
   /** First-run funnel progress. */
   funnel?: FunnelState;
@@ -53,6 +65,8 @@ export interface OnboardingState {
   coachDismissed?: boolean;
   /** Email re-engagement prefs + throttling. */
   email?: EmailState;
+  /** "It's your turn" alert preferences. */
+  turnAlerts?: TurnAlertPrefs;
   /** Player has been invited to try DMing (Phase 4 on-ramp). */
   dmInvited?: boolean;
   /** Player accepted the DM on-ramp. */
@@ -74,6 +88,7 @@ export function mergeOnboardingState(
   const next: OnboardingState = { ...base, ...patch };
   if (patch.funnel) next.funnel = { ...base.funnel, ...patch.funnel } as FunnelState;
   if (patch.email) next.email = { ...base.email, ...patch.email };
+  if (patch.turnAlerts) next.turnAlerts = { ...base.turnAlerts, ...patch.turnAlerts };
   if (patch.seenTips) {
     // union, preserve order, dedupe
     next.seenTips = Array.from(new Set([...(base.seenTips ?? []), ...patch.seenTips]));
