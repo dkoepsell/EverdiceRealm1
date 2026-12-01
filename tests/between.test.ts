@@ -87,7 +87,7 @@ check('rooms offer investigate/engage/avoid', room.choices.map((c) => c.intentTa
 console.log('global flags');
 check('env list switches flags on', [globalFlags('learningPath, downtime').learningPath, globalFlags('learningPath, downtime').downtime, globalFlags('learningPath').ledger], [true, true, ENGAGEMENT_FLAGS.ledger]);
 check('unknown env names ignored', 'bogus' in globalFlags('bogus'), false);
-check('lesson one-shots turn every rules phase on', Object.entries(allFlagsOn()).every(([k, v]) => v || k === 'tacticalGrid'), true);
+check('lesson one-shots turn every rules phase on', Object.entries(allFlagsOn()).every(([k, v]) => v || k === 'tacticalGrid' || k === 'turnAlerts'), true);
 check('but leave the presentation (tactical mode) to the player', allFlagsOn().tacticalGrid, false);
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

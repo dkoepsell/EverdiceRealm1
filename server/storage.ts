@@ -89,6 +89,7 @@ import { db } from "./db";
 import { eq, and, desc, sql, asc, or, inArray, isNull, gt, lt, ne } from "drizzle-orm";
 import { orderRoster, nextSeatIndex, type TurnRosterEntry } from "./lib/turnOrder";
 import { emitWorld, nowIso } from "./lib/worldBus";
+import { defaultSkillProficiencies, hasNoSkills } from "@shared/rules/proficiencies";
 import { buildFeatureState, levelOutcomeForXp, parseFeatureState, type LevelingMode } from "@shared/rules/leveling";
 import { getClassDef } from "@shared/rules/classProgression";
 import { ABILITY_NAMES, type AbilityName } from "@shared/rules/abilities";
@@ -1563,6 +1564,8 @@ export class DatabaseStorage implements IStorage {
       withFeatures.features = buildFeatureState(def, Math.min(insertCharacter.level || 1, def.maxEncodedLevel), (insertCharacter as any).subclass ?? null, scores);
     }
     if ((insertCharacter as any).hitDiceRemaining == null) withFeatures.hitDiceRemaining = insertCharacter.level || 1;
+    // Starting skill proficiencies (class, background, race), unless the caller chose them.
+    if (hasNoSkills((insertCharacter as any).skills)) withFeatures.skills = defaultSkillProficiencies(insertCharacter as any);
     const [character] = await db
       .insert(characters)
       .values(withFeatures)
