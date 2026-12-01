@@ -18,6 +18,7 @@ import { attackAbilityMod, weaponProfile } from "@shared/rules/classActions";
 import { resolveFlags } from "@shared/engagementFlags";
 import { DangerPacingSetting } from "@/components/campaign/DangerPacingSetting";
 import { PresentationSetting } from "@/components/campaign/PresentationSetting";
+import { SearchFallenCard } from "@/components/combat/SearchFallenCard";
 import { checkModifier } from "@shared/rules/checks";
 import { DIFFICULTIES, NARRATIVE_STYLES, normalizeDifficulty, normalizeNarrativeStyle } from "@shared/campaignOptions";
 import { useLocation } from "wouter";
@@ -4415,6 +4416,15 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                             {engagementFlags.ledger && <div className="xl:hidden"><HereNow campaignId={campaign.id} /></div>}
                             {!parsedStoryState?.inCombat && activeCharacter && !isAdvancingStory && (
                               <HealthStrip character={activeCharacter as any} campaignId={campaign.id} />
+                            )}
+                            {!parsedStoryState?.inCombat && activeCharacter && (
+                              <SearchFallenCard
+                                key={`fallen-${currentSession?.id}-${(parsedStoryState as any)?.combatStartedAt ?? ''}`}
+                                campaignId={campaign.id}
+                                characterId={activeCharacter.id}
+                                fallen={(parsedStoryState as any)?.fallen}
+                                disabled={isAdvancingStory}
+                              />
                             )}
                             {engagementFlags.classCombat && parsedStoryState?.inCombat && activeCharacter && (() => {
                               const w = weaponProfile((activeCharacter as any).equippedWeapon);

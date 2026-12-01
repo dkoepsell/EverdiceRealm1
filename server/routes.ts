@@ -132,6 +132,8 @@ import {
   characterBounties,
 } from "@shared/schema";
 import { mergeOnboardingState, parseOnboardingState } from "@shared/onboarding";
+import { updateFallen } from "@shared/rules/fallen";
+import { registerFallenRoutes } from "./play/fallen/routes";
 import { setupAuth, isAuthenticated, requireAdmin, requireStaff, isStaff, getSessionMiddleware } from "./auth";
 import { generateCampaign, CampaignGenerationRequest } from "./lib/openai";
 import { generateCharacterPortrait, generateCharacterBackground } from "./lib/characterImageGenerator";
@@ -1719,6 +1721,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   registerLevelUpRoutes(app);
   registerCheckRoutes(app);
+  registerFallenRoutes(app);
   registerLedgerRoutes(app);
   registerTableRoutes(app);
   registerCompanionRoutes(app);
@@ -19770,6 +19773,7 @@ CRITICAL - PRESERVE EXISTING COMBATANTS:
 
 COMBAT END CONDITIONS:
 - Set "inCombat": false when ALL enemies are defeated, fled, or surrendered
+- When an enemy flees or surrenders, keep it in "combatants" with status "fled" or "surrendered" (exact name); the game takes it out of the fight. Never narrate a foe as dead, gone or surrendered while leaving it at full health in "combatants".
 - Combat can also end via successful disengage/retreat by the party
 - Describe the combat resolution clearly in the narrative
 - When combat ends in VICTORY, narrate the spoils dramatically:
@@ -21573,14 +21577,14 @@ ${cachedNarrative}
           
           // Check if this is an actual victory: all enemy combatants must be defeated
           const allEnemiesDefeated = savedEnemyCombatants.length > 0 && savedEnemyCombatants.every(
-            (c: any) => c.status === 'defeated' || c.currentHp <= 0
+            (c: any) => c.status === 'defeated' || c.currentHp <= 0 || ['fled', 'surrendered', 'evaded'].includes(String(c.status))
           );
           // Also check post-combat state (defeated enemies have already been filtered out
           // of storyAdvancement.storyState.combatants above). NOTE: must use allCombatants
           // here — mergedStoryState isn't declared until later in this handler, and
           // referencing it here threw a ReferenceError that broke ALL post-combat rewards.
           const mergedEnemyCombatants = (allCombatants || []).filter(
-            (c: any) => c.type === 'enemy' || c.type === 'boss'
+            (c: any) => (c.type === 'enemy' || c.type === 'boss') && !['fled', 'surrendered', 'evaded', 'defeated'].includes(String(c.status)) && (c.currentHp === undefined || c.currentHp > 0)
           );
           const allMergedEnemiesDefeated = mergedEnemyCombatants.length === 0 && savedEnemyCombatants.length > 0;
           
@@ -21741,6 +21745,11 @@ ${cachedNarrative}
       const previousTurnsInChapter = currentStoryState.turnsInChapter || 0;
       const turnsInChapter = previousTurnsInChapter + 1;
       
+      // Statuses that take a foe out of the fight without killing it.
+      const OUT_OF_FIGHT = ['fled', 'surrendered', 'evaded'];
+      const leftTheFight = (c: any) => OUT_OF_FIGHT.includes(String(c?.status));
+      // Foes downed or surrendered this turn: they can be searched once the fight is over.
+      const fallenThisTurn: any[] = [];
       // CRITICAL: Preserve existing combatants if in combat - don't let AI rename enemies
       // BUT: Use combatEffects.enemyDamage as the source of truth for HP updates
       let preservedCombatants = storyAdvancement.storyState?.combatants;
@@ -21773,6 +21782,17 @@ ${cachedNarrative}
         console.log(`[Combat Debug] Merging combatants: ${currentStoryState.combatants.length} existing, ${advancementCombatants.length} from advancement, ${defeatedEnemyNames.size} defeated`);
         
         preservedCombatants = currentStoryState.combatants.map((existingEnemy: any) => {
+          // Fled, surrendered or got away (the morale check in midTurn, an objective, or the
+          // narrator): out of the fight for good. Only ever accepted in that direction — a
+          // foe that left never comes back as a live combatant. This used to be dropped here
+          // and the HP-based status fix-up below then reset it to "healthy", so a bandit the
+          // story had already sent running kept standing next to its captain.
+          if (leftTheFight(existingEnemy)) return existingEnemy;
+          const advancementStatus = advancementCombatants.find((ae: any) => ae.name === existingEnemy.name)?.status;
+          if ((existingEnemy.type === 'enemy' || existingEnemy.type === 'boss') && OUT_OF_FIGHT.includes(String(advancementStatus))) {
+            console.log(`[Combat Debug] ${existingEnemy.name}: ${advancementStatus} - out of the fight`);
+            return { ...existingEnemy, status: advancementStatus };
+          }
           // Check if this enemy was defeated in this turn (from enemyDamage)
           if (defeatedEnemyNames.has(existingEnemy.name)) {
             console.log(`[Combat Debug] ${existingEnemy.name}: DEFEATED - removing from combatants`);
@@ -21820,7 +21840,12 @@ ${cachedNarrative}
           }
           
           return existingEnemy;
-        }).filter((e: any) => e.status !== 'defeated' && (e.currentHp === undefined || e.currentHp > 0));
+        });
+        // The fallen and the departed leave the combatants list (the fallen and the
+        // surrendered are kept on storyState.fallen, to be searched after the fight).
+        fallenThisTurn.push(...preservedCombatants.filter((e: any) =>
+          (e.type === 'enemy' || e.type === 'boss') && (e.status === 'defeated' || (e.currentHp !== undefined && e.currentHp <= 0) || e.status === 'surrendered')));
+        preservedCombatants = preservedCombatants.filter((e: any) => e.status !== 'defeated' && !leftTheFight(e) && (e.currentHp === undefined || e.currentHp > 0));
         
         console.log(`[Combat Debug] After filtering: ${preservedCombatants.length} active combatants remain`);
         
@@ -21840,7 +21865,7 @@ ${cachedNarrative}
       // CRITICAL: Enforce correct status based on HP for all combatants
       // This fixes cases where AI returns incorrect status (e.g., "healthy" with 2/30 HP)
       if (preservedCombatants && Array.isArray(preservedCombatants)) {
-        preservedCombatants = preservedCombatants.map((c: any) => {
+        preservedCombatants = preservedCombatants.filter((c: any) => !leftTheFight(c)).map((c: any) => {
           const hp = c.currentHp ?? c.maxHp ?? 20;
           const maxHp = c.maxHp ?? 20;
           const hpRatio = hp / maxHp;
@@ -21997,7 +22022,7 @@ ${cachedNarrative}
         // CRITICAL: If there are still living enemy combatants, force inCombat to stay true
         // The AI sometimes incorrectly sets inCombat: false while enemies are still alive
         const livingEnemiesInMerged = (preservedCombatants || []).filter(
-          (c: any) => (c.type === 'enemy' || c.type === 'boss') && c.status !== 'defeated' && (c.currentHp === undefined || c.currentHp > 0)
+          (c: any) => (c.type === 'enemy' || c.type === 'boss') && c.status !== 'defeated' && !leftTheFight(c) && (c.currentHp === undefined || c.currentHp > 0)
         );
         if (livingEnemiesInMerged.length > 0) {
           if (!mergedStoryState.inCombat) {
@@ -22250,6 +22275,13 @@ ${cachedNarrative}
         (mergedStoryState as any).combatStartedAt = sessionStoryState.combatStartedAt;
         (mergedStoryState as any).combatStartSource = sessionStoryState.combatStartSource;
       }
+      // The fallen (cut down or surrendered) wait to be searched until the next fight starts.
+      const fallenNext = updateFallen(sessionStoryState.fallen, {
+        newFight: !combatWasOn && combatIsOn,
+        fallen: fallenThisTurn.map((c: any) => ({ name: c.name, srdKey: c.srdKey ?? null, type: c.type, cr: c.cr ?? null, status: c.status === 'surrendered' ? 'surrendered' : 'defeated' })),
+      });
+      if (fallenNext) (mergedStoryState as any).fallen = fallenNext;
+      else delete (mergedStoryState as any).fallen;
       if (turnFlags.beats) {
         const nextDirector: any = pickNextBeat(directorState, playedBeat as any, {
           clockNearFull: p4.nearFull,
