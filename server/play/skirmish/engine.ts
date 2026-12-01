@@ -247,7 +247,7 @@ function advanceToPlayer(s: SkirmishState, c: SkirmishCharacter, dice: Dice, fro
 // ── the character's turn ──────────────────────────────────────────────────────
 
 export interface PlayerTurn {
-  action: ActionKind | "spell" | "hide";
+  action: ActionKind | "spell" | "hide" | "potion";
   bonus?: BonusKind | null;
   targetId?: string | null;
   spellId?: string | null;
@@ -266,9 +266,13 @@ export interface TurnEffects {
   featureUses: Record<string, number>;
   slotsUsed: number[];
   rulesFired: string[];
+  /** Name of the potion item drunk this turn, to remove from consumables. */
+  potionUsed?: string;
 }
 
 export interface TurnContext {
+  /** The healing potion the character would drink (smallest first), if any. */
+  potion?: { itemName: string; name: string; dice: string; bonus: number } | null;
   features: CharacterFeatureState[];
   slotFree: (level: number) => boolean;
   knownSpells?: string[] | null;
@@ -419,6 +423,29 @@ export function playerTurn(prev: SkirmishState, c: SkirmishCharacter, req: Playe
     }
     s.classCombat = { ...s.classCombat, dodging: false, reckless: false, disengaged: false };
     said.push(castSpell(s, char, sp, lvl, target, dice, detail));
+  } else if (req.action === "potion") {
+    // Drinking a potion takes your action (SRD 5.1); a bonus action (Second Wind) still works.
+    const p = ctx.potion;
+    if (!p) return { state: prev, effects, error: "You have no healing potions. Buy them in a town before the next fight." };
+    if (s.pc.hp >= s.pc.maxHp) return { state: prev, effects, error: "You're at full health." };
+    s.classCombat = { ...s.classCombat, dodging: false, reckless: false, disengaged: false };
+    if (req.bonus === "second_wind") {
+      const sw = ctx.features.find((f) => f.id === "second_wind");
+      if (sw && (sw.usesRemaining ?? 0) > 0) {
+        const roll = dice.d(10);
+        const heal = roll + (c.level || 1);
+        s.pc.hp = Math.min(s.pc.maxHp, s.pc.hp + heal);
+        effects.featureUses.second_wind = 1;
+        detail.push(`Bonus action, Second Wind: 1d10 (${roll}) + ${c.level || 1} = ${heal} HP.`);
+      }
+    }
+    const r = rollExpr(`${p.dice}+${p.bonus}`, dice);
+    const before = s.pc.hp;
+    s.pc.hp = Math.min(s.pc.maxHp, s.pc.hp + r.total);
+    effects.potionUsed = p.itemName;
+    effects.rulesFired.push("healing_potion");
+    detail.push(`Action, drink a ${p.name}: ${r.text} = ${r.total} HP (${before} → ${s.pc.hp}).`);
+    said.push(`${c.name} gulps down a ${p.name} and regains ${s.pc.hp - before} hit points.`);
   } else if (req.action === "hide") {
     s.classCombat = { ...s.classCombat, dodging: false, reckless: false, disengaged: false };
     const passive = Math.max(0, ...live.map((e) => e.passive));

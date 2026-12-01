@@ -7,7 +7,7 @@
  */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Flag, Shield, Swords } from "lucide-react";
+import { FlaskConical, Flag, HeartPulse, Shield, Swords } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiRequest } from "@/lib/queryClient";
 import { audioEngine } from "@/lib/audio/engine";
@@ -38,6 +38,14 @@ interface Options {
   /** Danger spec 4.2: cover and things to use. Absent on older servers. */
   battlefield?: { id: string; name: string; kind: "cover" | "push_hazard" | "interactable"; detail: string; cover?: number; spent?: boolean }[];
   cover?: number;
+  /** How hurt this character is and what they can heal with. */
+  vitals?: {
+    hp: number;
+    maxHp: number;
+    state: "healthy" | "hurt" | "bloodied" | "critical" | "down";
+    potions: { item: string; name: string; quantity: number; dice: string }[];
+    options: { id: string; label: string; cost: string; heals?: string; ref?: string }[];
+  };
 }
 
 const BONUS_LABEL: Record<string, string> = {
@@ -79,9 +87,15 @@ export function CombatTurnPanel({
   const bonusSneakWithHide = bonus === "cunning_hide";
 
   const field = (opt.battlefield ?? []).filter((f) => !f.spent);
+  const vit = opt.vitals;
+  const potion = vit?.potions[0];
+  const potionCount = vit?.potions.reduce((a, p) => a + p.quantity, 0) ?? 0;
+  const hurt = !!vit && vit.hp < vit.maxHp;
+  const danger = vit && (vit.state === "bloodied" || vit.state === "critical");
+  const spellOption = vit?.options.find((o) => o.id === "spell");
   const coverFeature = field.find((f) => f.id === coverId && f.kind === "cover");
 
-  async function act(action: string, featureId?: string) {
+  async function act(action: string, featureId?: string, item?: string) {
     setBusy(true);
     setError(null);
     try {
@@ -89,6 +103,7 @@ export function CombatTurnPanel({
       const res = await apiRequest("POST", `/api/campaigns/${campaignId}/combat-action`, {
         action, bonus: feature ? null : bonus, targetName: tgt?.name, reckless, actionSurge: surge, smiteSlot: smite, characterId,
         featureId: feature?.id ?? coverFeature?.id ?? undefined,
+        item,
       });
       const body = (await res.json()) as ClassTurnResult;
       audioEngine.playSfx(body.hit ? "hit" : action === "attack" ? "miss" : "dice");
@@ -97,6 +112,8 @@ export function CombatTurnPanel({
         ? feature.kind === "push_hazard"
           ? `Shove ${tgt?.name ?? "the enemy"} into the ${feature.name.toLowerCase()}`
           : `Use the ${feature.name.toLowerCase()} against ${tgt?.name ?? "the enemy"}`
+        : action === "potion"
+          ? `Drink a ${potion?.name ?? "healing potion"}${bonus === "second_wind" ? " (and Second Wind)" : ""}`
         : action === "attack"
           ? `Attack ${tgt?.name ?? "the enemy"} with ${opt!.weapon.name}${bonus ? ` (${BONUS_LABEL[bonus]})` : ""}${fromCover}`
           : `${action.charAt(0).toUpperCase()}${action.slice(1)}${bonus ? ` and ${BONUS_LABEL[bonus]}` : ""}${fromCover}`;
@@ -115,6 +132,38 @@ export function CombatTurnPanel({
         <div className="flex items-start gap-2 rounded-lg border border-amber-600/60 bg-amber-950/30 p-2 text-sm">
           <Flag className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
           <span><b>Objective:</b> {opt.encounter.objective.description}{roundsLeft != null && <span className="text-amber-300"> {roundsLeft} round{roundsLeft === 1 ? "" : "s"} left.</span>}</span>
+        </div>
+      )}
+
+      {danger && vit && (
+        <div className="rounded-lg border border-red-500 bg-red-950/50 p-2 text-sm" data-testid="bloodied-banner" role="alert">
+          <p className="flex items-center gap-2 font-semibold text-red-200">
+            <HeartPulse className="h-4 w-4" />
+            {vit.state === "critical" ? "You're nearly down" : "You're bloodied"}: {vit.hp}/{vit.maxHp} HP.
+            <span className="font-normal text-red-200/80">One or two more hits could drop you.</span>
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {potion && (
+              <Button size="sm" className="h-8 bg-red-700 hover:bg-red-600" disabled={disabled || busy} onClick={() => act("potion", undefined, potion.item)} data-testid="banner-drink-potion">
+                <FlaskConical className="mr-1 h-4 w-4" />Drink a potion ({potionCount}) · {potion.dice} HP
+              </Button>
+            )}
+            {vit.options.some((o) => o.id === "second_wind") && bonus !== "second_wind" && (
+              <Button size="sm" variant="outline" className="h-8" onClick={() => setBonus("second_wind")}>Use Second Wind (bonus action)</Button>
+            )}
+            {spellOption && (
+              <Button size="sm" variant="outline" className="h-8" onClick={() => document.querySelector("[data-testid=combat-spells]")?.scrollIntoView({ behavior: "smooth", block: "center" })}>
+                {spellOption.label} (in your spells)
+              </Button>
+            )}
+            <Button size="sm" variant="outline" className="h-8" disabled={disabled || busy} onClick={() => act("dodge")}>Dodge</Button>
+            <Button size="sm" variant="outline" className="h-8" disabled={disabled || busy} onClick={() => act("disengage")}>Disengage</Button>
+          </div>
+          <p className="mt-1.5 text-xs text-red-200/80">
+            {potion
+              ? "Drinking a potion takes your action. Dodge makes attacks against you roll with disadvantage; Disengage lets you back away without opportunity attacks."
+              : "No healing potions on you. Dodge makes attacks against you roll with disadvantage; Disengage lets you back away without opportunity attacks. Buy potions in town before the next fight."}
+          </p>
         </div>
       )}
 
@@ -171,6 +220,13 @@ export function CombatTurnPanel({
           {["dodge", "disengage", "dash", "help", "shove"].map((a) => (
             <Button key={a} size="sm" variant="outline" className="h-8 capitalize" disabled={disabled || busy} onClick={() => act(a)}>{a}</Button>
           ))}
+          {vit && (
+            <Button size="sm" variant="outline" className="h-8 border-red-700 text-red-200" disabled={disabled || busy || !potion || !hurt}
+              title={!potion ? "No healing potions. Buy them in town." : !hurt ? "You're at full health." : `Uses your action: ${potion.dice} HP`}
+              onClick={() => potion && act("potion", undefined, potion.item)} data-testid="combat-drink-potion">
+              <FlaskConical className="mr-1 h-3.5 w-3.5" />Drink potion ({potionCount})
+            </Button>
+          )}
         </div>
         <div className="mt-2 flex flex-wrap gap-3 text-sm text-stone-300">
           {opt.recklessAttack && <label className="flex items-center gap-1"><input type="checkbox" checked={reckless} onChange={(e) => setReckless(e.target.checked)} />Reckless Attack</label>}

@@ -16,7 +16,7 @@ import type { Character } from "@shared/schema";
 import { resolveFlags } from "@shared/engagementFlags";
 import { parseFeatureState } from "@shared/rules/leveling";
 import {
-  attacksPerAction, availableBonusActions, rageDamageBonus, sneakAttackDice, sneakAttackEligibility, weaponProfile,
+  attacksPerAction, availableBonusActions, rageDamageBonus, secondWindHeal, sneakAttackDice, sneakAttackEligibility, weaponProfile,
 } from "@shared/rules/classActions";
 import { type ClassCombatState, resolveClassTurn } from "./classTurn";
 import { signPayload, type ClassTurnPayload } from "../checks/rollToken";
@@ -24,6 +24,8 @@ import { recordRulesFired } from "../rules/rulesSeen";
 import { type BattlefieldFeature, useFeature } from "@shared/rules/battlefield";
 import { checkModifier } from "@shared/rules/checks";
 import { statBlockFor } from "./monsterRound";
+import { potionsOnHand, healingOptions, woundState, HEALING_SPELLS, SHOP_PRICE } from "@shared/rules/healing";
+import { drinkPotion } from "../storyHealing";
 
 const parseState = (raw: unknown): any => {
   if (typeof raw === "string") { try { return JSON.parse(raw); } catch { return {}; } }
@@ -84,6 +86,25 @@ export function registerCombatRoutes(app: Express) {
         encounter: ctx.storyState.encounter ?? null,
         battlefield: Array.isArray(ctx.storyState.battlefield) ? ctx.storyState.battlefield : [],
         cover: combat.cover ?? 0,
+        vitals: await (async () => {
+          const potions = potionsOnHand((c as any).consumables);
+          const sw = features.find((f) => f.id === "second_wind");
+          const known = await storage.getCharacterSpells(c.id).catch(() => []);
+          const slotOk = [1, 2, 3, 4, 5, 6, 7, 8, 9].some((l) => slotFree(ctx.slots, l));
+          const healingSpells = known
+            .filter((k: any) => HEALING_SPELLS[String(k.spell?.name ?? "").toLowerCase()])
+            .map((k: any) => ({ name: k.spell.name, ready: (k.isPrepared || k.spell.level === 0) && slotOk, dice: HEALING_SPELLS[k.spell.name.toLowerCase()].dice }));
+          return {
+            hp: c.hitPoints ?? 0,
+            maxHp: c.maxHitPoints ?? 1,
+            state: woundState(c.hitPoints ?? 0, c.maxHitPoints ?? 1),
+            potions: potions.map((p) => ({ item: p.itemName, name: p.kind.name, quantity: p.quantity, dice: `${p.dice}+${p.bonus}` })),
+            options: healingOptions({
+              hp: c.hitPoints ?? 0, maxHp: c.maxHitPoints ?? 1, inCombat: true, potions,
+              secondWindUses: sw?.usesRemaining ?? null, fighterLevel: c.level ?? 1, healingSpells,
+            }),
+          };
+        })(),
       });
     } catch (err) {
       console.error("[combat-action] options failed:", err);
@@ -146,6 +167,59 @@ export function registerCombatRoutes(app: Express) {
           ok: true, summary: fr.summary, breakdown: fr.breakdown, targetName: first?.name ?? null, hit: !!first,
           damageTotal: fr.damage.reduce((a, x) => a + x.amount, 0), token: signPayload(payload), rulesFired: rules,
         });
+      }
+
+      // Drinking a potion is the turn's action (SRD 5.1). The enemies still act.
+      if (body.action === "potion") {
+        const held = potionsOnHand((c as any).consumables);
+        const pick = held.find((p) => p.itemName === body.item) ?? held[0];
+        if (!pick) return res.status(400).json({ message: `${c.name} has no healing potions. Buy them in town (${SHOP_PRICE} gp) between fights.` });
+        if ((c.hitPoints ?? 0) >= (c.maxHitPoints ?? 1)) return res.status(400).json({ message: `${c.name} is at full health.` });
+        // Second Wind is a bonus action, so a fighter can use it in the same turn.
+        let swHealed = 0;
+        let swLine: string | null = null;
+        const sw = features.find((f) => f.id === "second_wind");
+        if (body.bonus === "second_wind" && sw && (sw.usesRemaining ?? 0) > 0 && (c.hitPoints ?? 0) < (c.maxHitPoints ?? 1)) {
+          const roll = d(10);
+          const before = c.hitPoints ?? 0;
+          const after = Math.min(c.maxHitPoints ?? 1, Math.max(0, before) + secondWindHeal(c.level || 1, roll));
+          swHealed = after - Math.max(0, before);
+          swLine = `Bonus action, Second Wind: 1d10 (${roll}) + ${c.level || 1} = ${roll + (c.level || 1)} HP.`;
+          await storage.updateCharacter(c.id, {
+            hitPoints: after,
+            features: features.map((f) => (f.id === "second_wind" ? { ...f, usesRemaining: Math.max(0, (f.usesRemaining ?? 1) - 1) } : f)),
+          } as Partial<Character>);
+          c.hitPoints = after;
+        }
+        const r = (c.hitPoints ?? 0) < (c.maxHitPoints ?? 1)
+          ? await drinkPotion(c, pick)
+          : { rolls: [], total: 0, healed: 0, hpAfter: c.hitPoints ?? 0, left: potionsOnHand((c as any).consumables).reduce((a, p) => a + p.quantity, 0), revived: false };
+        const summary = `${c.name} ${swHealed ? "catches a second wind and " : ""}drinks a ${pick.kind.name}, regaining ${swHealed + r.healed} HP (${r.hpAfter}/${c.maxHitPoints}).`;
+        const breakdown = [
+          ...(swLine ? [swLine] : []),
+          r.rolls.length
+            ? `Action, drink a potion: ${pick.dice}+${pick.bonus} = ${r.rolls.join(" + ")} + ${pick.bonus} = ${r.total} HP${r.total > r.healed ? ` (${r.healed} needed to reach full)` : ""}.`
+            : "Second Wind brought you to full, so the potion stays corked.",
+          r.left ? `${r.left} potion${r.left === 1 ? "" : "s"} left.` : "That was your last potion.",
+        ];
+        const payload: ClassTurnPayload = {
+          kind: "class_turn",
+          campaignId: ctx.campaignId,
+          userId: ctx.userId,
+          characterId: c.id,
+          issuedAt: Date.now(),
+          action: `drink a ${pick.kind.name}`,
+          targetName: null,
+          hit: false,
+          attackRoll: null,
+          damageTotal: 0,
+          damageType: "",
+          summary,
+          breakdown,
+        };
+        const flags = resolveFlags(await storage.getCampaign(ctx.campaignId));
+        const rules = flags.rulesUnderneath ? await recordRulesFired(ctx.userId, [{ id: "healing_potion", detail: breakdown[0] }]) : [];
+        return res.json({ ok: true, summary, breakdown, targetName: null, hit: false, damageTotal: 0, healed: swHealed + r.healed, token: signPayload(payload), rulesFired: rules });
       }
 
       const r = resolveClassTurn(

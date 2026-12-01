@@ -128,6 +128,16 @@ export const RULE_EXPLAINERS: Record<string, RuleExplainer> = {
     name: "Death saving throws",
     body: "At 0 hit points you fall unconscious and make a death saving throw at the start of each of your turns: 10 or higher is a success, below 10 a failure. Three successes and you stabilize; three failures and you die. A natural 20 means you regain 1 hit point; a natural 1 counts as two failures.",
   },
+  healing_potion: {
+    id: "healing_potion",
+    name: "Drinking a potion",
+    body: "A Potion of Healing restores 2d4 + 2 hit points (about 7). Drinking one, or feeding one to an unconscious ally, takes your action, so you don't also attack that turn. Use one before you drop to 0, not after: a character at 0 hit points is unconscious and making death saves. Carry a few; shops sell them and they turn up as loot.",
+  },
+  bloodied: {
+    id: "bloodied",
+    name: "Bloodied",
+    body: "At half your hit points or less you're bloodied: one or two more hits could drop you. It's the signal to heal (a potion, Second Wind, a healing spell), to Dodge so attacks against you have disadvantage, or to Disengage and fall back without provoking opportunity attacks.",
+  },
   spell_slots: {
     id: "spell_slots",
     name: "Spell slots",
