@@ -40,10 +40,16 @@ import { Switch } from "@/components/ui/switch";
 interface CampaignDeploymentTabProps {
   campaign: Campaign;
   isCreator: boolean;
+  // Each increment (from the play view's "Add Discord" button) opens the Discord sub-tab.
+  discordFocusNonce?: number;
 }
 
-export default function CampaignDeploymentTab({ campaign, isCreator }: CampaignDeploymentTabProps) {
+export default function CampaignDeploymentTab({ campaign, isCreator, discordFocusNonce = 0 }: CampaignDeploymentTabProps) {
   const { toast } = useToast();
+  const [subTab, setSubTab] = useState("settings");
+  useEffect(() => {
+    if (discordFocusNonce > 0) setSubTab("discord");
+  }, [discordFocusNonce]);
   const [hasCopied, setHasCopied] = useState(false);
   const [isPrivate, setIsPrivate] = useState(campaign.isPrivate ?? true);
   const [maxPlayers, setMaxPlayers] = useState(campaign.maxPlayers ?? 6);
@@ -297,7 +303,7 @@ export default function CampaignDeploymentTab({ campaign, isCreator }: CampaignD
       
       <Separator />
       
-      <Tabs defaultValue="settings" className="w-full">
+      <Tabs value={subTab} onValueChange={setSubTab} className="w-full">
         <TabsList className="w-full grid grid-cols-3 mb-4">
           <TabsTrigger value="settings">Deployment Settings</TabsTrigger>
           <TabsTrigger value="share">Share Campaign</TabsTrigger>
