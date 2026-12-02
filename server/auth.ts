@@ -368,6 +368,57 @@ export function setupAuth(app: Express) {
       res.status(500).json({ message: "Failed to disable 2FA" });
     }
   });
+
+  // Redeem a `/everdice connect` code: ties the Discord account that ran the
+  // command to the signed-in Everdice account, so its taps play as this user.
+  app.post("/api/user/discord/connect", async (req, res) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).json({ message: "Not authenticated" });
+    }
+    try {
+      const user = req.user as SelectUser;
+      const code = String(req.body?.code ?? "").trim().toUpperCase();
+      if (!/^[A-Z0-9]{4,12}$/.test(code)) {
+        return res.status(400).json({ message: "Enter the code the Everdice bot gave you in Discord." });
+      }
+
+      const connection = await storage.getDiscordConnectionByCode(code);
+      if (!connection) {
+        return res.status(400).json({ message: "That code wasn't found. Run /everdice connect in Discord for a fresh one." });
+      }
+      if (new Date(connection.expiresAt).getTime() < Date.now()) {
+        await storage.deleteDiscordConnection(connection.id);
+        return res.status(400).json({ message: "That code has expired. Run /everdice connect in Discord for a fresh one." });
+      }
+
+      // One Discord account plays as one Everdice account.
+      const existing = await storage.getUserByDiscordId(connection.discordUserId);
+      if (existing && existing.id !== user.id) {
+        return res.status(409).json({ message: "That Discord account is already connected to a different Everdice account." });
+      }
+
+      await storage.linkDiscordAccount(user.id, connection.discordUserId, connection.discordUsername);
+      await storage.deleteDiscordConnection(connection.id);
+      res.json({ discordUsername: connection.discordUsername });
+    } catch (error) {
+      console.error("Failed to connect Discord:", error);
+      res.status(500).json({ message: "Failed to connect Discord" });
+    }
+  });
+
+  app.post("/api/user/discord/disconnect", async (req, res) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).json({ message: "Not authenticated" });
+    }
+    try {
+      const user = req.user as SelectUser;
+      await storage.updateUser(user.id, { discordUserId: null, discordUsername: null });
+      res.json({ message: "Discord disconnected" });
+    } catch (error) {
+      console.error("Failed to disconnect Discord:", error);
+      res.status(500).json({ message: "Failed to disconnect Discord" });
+    }
+  });
 }
 
 // Authentication middleware
