@@ -593,6 +593,8 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
   const [generatingMonsterImage, setGeneratingMonsterImage] = useState<string | null>(null);
   const [isDownloadingTrace, setIsDownloadingTrace] = useState(false);
   const [activeTab, setActiveTab] = useState("narrative");
+  // Bumped by the "Add Discord" button so the Share tab jumps to its Discord sub-tab.
+  const [discordFocusNonce, setDiscordFocusNonce] = useState(0);
 
   // Voice narration of the committed scene narrative (the text the player reads).
   const { narrate: narrateScene, stopNarration, narration, autoNarrate, playAmbient, stopAmbient, playCue } = useAudio();
@@ -4012,9 +4014,12 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                             size="sm"
                             className="shrink-0 text-muted-foreground hover:text-[#5865F2]"
                             onClick={() => {
-                              const tabsList = document.querySelector('[data-state="active"][value="deploy"]') || 
-                                              document.querySelector('button[value="deploy"]');
-                              if (tabsList) (tabsList as HTMLButtonElement).click();
+                              // Radix TabsTrigger renders no `value` attribute and
+                              // activates on mousedown, so a DOM querySelector+click
+                              // never worked here. Drive the tab through state, and
+                              // ask the Share tab to open its Discord sub-tab.
+                              setActiveTab("deploy");
+                              setDiscordFocusNonce((n) => n + 1);
                             }}
                           >
                             <SiDiscord className="h-4 w-4 mr-1.5" />
@@ -7724,7 +7729,7 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
             </TabsContent>
             
             <TabsContent value="deploy" className="mt-0 p-3 sm:p-5">
-              <CampaignDeploymentTab campaign={campaign} isCreator={isDM} />
+              <CampaignDeploymentTab campaign={campaign} isCreator={isDM} discordFocusNonce={discordFocusNonce} />
             </TabsContent>
           </Tabs>
         </CardContent>
