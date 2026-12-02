@@ -15,6 +15,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { User, Shield, Key, Smartphone, Loader2, Check, X, Calendar, Mail, UserCircle, Sparkles } from "lucide-react";
 import { motion } from "framer-motion";
 import { TurnAlertPrefsCard } from "@/components/profile/TurnAlertPrefs";
+import { DiscordConnectCard } from "@/components/profile/DiscordConnectCard";
 
 export default function ProfilePage() {
   const { user, isLoading } = useAuth();
@@ -383,6 +384,14 @@ export default function ProfilePage() {
             transition={{ delay: 0.25 }}
           >
             <TurnAlertPrefsCard />
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.28 }}
+          >
+            <DiscordConnectCard />
           </motion.div>
 
           <motion.div
