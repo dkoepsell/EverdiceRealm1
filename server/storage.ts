@@ -120,6 +120,7 @@ export interface IStorage {
   // Pending Discord choices operations
   createPendingDiscordChoice(data: { campaignId: number; sessionNumber: number; discordUserId: string; userId: number; choiceIndex: number; choiceText: string }): Promise<any>;
   getPendingDiscordChoice(campaignId: number): Promise<any>;
+  getUnprocessedDiscordChoices(limit?: number): Promise<any[]>;
   markPendingChoiceProcessed(id: number): Promise<boolean>;
   
   // User Session operations
@@ -696,10 +697,14 @@ export class MemStorage implements IStorage {
     return undefined;
   }
 
+  async getUnprocessedDiscordChoices(_limit = 25): Promise<any[]> {
+    return [];
+  }
+
   async markPendingChoiceProcessed(id: number): Promise<boolean> {
     return true;
   }
-  
+
   // Character operations
   async getAllCharacters(): Promise<Character[]> {
     return Array.from(this.characterStore.values());
@@ -1353,11 +1358,20 @@ export class DatabaseStorage implements IStorage {
     return choice || undefined;
   }
 
+  async getUnprocessedDiscordChoices(limit = 25): Promise<any[]> {
+    return db
+      .select()
+      .from(pendingDiscordChoices)
+      .where(eq(pendingDiscordChoices.processed, false))
+      .orderBy(asc(pendingDiscordChoices.createdAt))
+      .limit(limit);
+  }
+
   async markPendingChoiceProcessed(id: number): Promise<boolean> {
     await db.update(pendingDiscordChoices).set({ processed: true }).where(eq(pendingDiscordChoices.id, id));
     return true;
   }
-  
+
   // User Session operations
   async createUserSession(session: InsertUserSession): Promise<UserSession> {
     const [userSession] = await db

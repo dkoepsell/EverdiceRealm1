@@ -7,7 +7,8 @@ import compression from "compression";
 import { registerRoutes } from "./routes";
 import { serveStatic, log } from "./static";
 import { storage, DatabaseStorage } from "./storage";
-import { initDiscord, shutdownDiscord } from "./discord";
+import { initDiscord, shutdownDiscord, sendToChannel } from "./discord";
+import { startDiscordChoiceProcessor, stopDiscordChoiceProcessor } from "./discordChoiceProcessor";
 import { startReengagementScheduler, stopReengagementScheduler } from "./lib/reengagement";
 import { startWorldEventScheduler, stopWorldEventScheduler } from "./lib/worldEventEngine";
 import { startEngagementJobs, stopEngagementJobs } from "./lib/engagementJobs";
@@ -116,6 +117,16 @@ app.use((req, res, next) => {
         log(`Discord initialization skipped: ${err.message}`);
       });
 
+    // Drain choices tapped in Discord into the real turn engine (inbound half
+    // of the Discord play loop). No-op unless INTERNAL_TASK_SECRET is set.
+    startDiscordChoiceProcessor({
+      storage,
+      notifyChannel: async (campaignId: number, message: string) => {
+        const c = await storage.getCampaign(campaignId);
+        if (c?.discordChannelId) await sendToChannel(c.discordChannelId, message);
+      },
+    });
+
     // Gentle email re-engagement scheduler (no-op unless SMTP is configured)
     try {
       startReengagementScheduler();
@@ -148,15 +159,17 @@ app.use((req, res, next) => {
     stopReengagementScheduler();
     stopWorldEventScheduler();
     stopEngagementJobs();
+    stopDiscordChoiceProcessor();
     await shutdownDiscord();
     process.exit(0);
   });
-  
+
   process.on('SIGINT', async () => {
     log('Shutting down...');
     stopReengagementScheduler();
     stopWorldEventScheduler();
     stopEngagementJobs();
+    stopDiscordChoiceProcessor();
     await shutdownDiscord();
     process.exit(0);
   });
