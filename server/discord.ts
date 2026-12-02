@@ -243,6 +243,21 @@ function createDiceRollEmbed(username: string, notation: string, result: ReturnT
 }
 
 // Create a campaign channel in a "Campaigns" category
+// True unless Discord says the channel is gone (Unknown Channel / no access).
+// Any other failure (network, rate limit) is treated as "still exists" so a
+// blip never lets someone steal a live link.
+async function channelStillExists(channelId: string): Promise<boolean> {
+  if (!discordClient) return true;
+  try {
+    const ch = await discordClient.channels.fetch(channelId);
+    return !!ch;
+  } catch (err: any) {
+    // 10003 Unknown Channel; 50001 Missing Access (bot removed / channel hidden)
+    if (err?.code === 10003 || err?.code === 50001) return false;
+    return true;
+  }
+}
+
 async function createCampaignChannel(guildId: string, campaignTitle: string): Promise<{ channelId: string; categoryId: string } | null> {
   if (!discordClient || !isConnected) {
     console.log('[Discord] Cannot create channel - not connected');
@@ -330,13 +345,19 @@ async function handleInteraction(interaction: ChatInputCommandInteraction, stora
           return;
         }
 
-        // Already linked somewhere else? Point there rather than double-linking.
+        // Already linked somewhere else? Point there rather than double-linking —
+        // unless that channel is gone. A deleted channel can't run /everdice unlink,
+        // so refusing here would strand the campaign; relink to this channel instead.
         if (campaign.isDiscordDeployed && campaign.discordChannelId && campaign.discordChannelId !== channelId) {
-          await interaction.reply({
-            content: `⚠️ **${campaign.title}** is already linked to <#${campaign.discordChannelId}>. Run \`/everdice unlink\` there first to move it here.`,
-            ephemeral: true
-          });
-          return;
+          const oldChannelExists = await channelStillExists(campaign.discordChannelId);
+          if (oldChannelExists) {
+            await interaction.reply({
+              content: `⚠️ **${campaign.title}** is already linked to <#${campaign.discordChannelId}>. Run \`/everdice unlink\` there first to move it here, or use **Unlink from Discord** on the campaign's Share tab in Everdice.`,
+              ephemeral: true
+            });
+            return;
+          }
+          console.log(`[Discord] Campaign ${campaign.id}: old channel ${campaign.discordChannelId} is gone; relinking to ${channelId}`);
         }
 
         await interaction.deferReply();
@@ -633,6 +654,25 @@ export async function initDiscord(storage?: any): Promise<boolean> {
       // Register slash commands on startup
       await registerCommands();
     });
+
+    // A campaign whose channel is deleted would otherwise stay "linked" to a
+    // channel nobody can open. Clear the link so /everdice link works anywhere.
+    if (storage) {
+      discordClient.on(Events.ChannelDelete, async (channel) => {
+        try {
+          const campaign = await storage.getCampaignByDiscordChannel(channel.id);
+          if (!campaign) return;
+          await storage.updateCampaign(campaign.id, {
+            discordGuildId: null,
+            discordChannelId: null,
+            isDiscordDeployed: false,
+          });
+          console.log(`[Discord] Channel ${channel.id} deleted; unlinked campaign ${campaign.id}`);
+        } catch (err) {
+          console.error('[Discord] Failed to unlink campaign for deleted channel:', err);
+        }
+      });
+    }
 
     // Handle slash command interactions
     if (storage) {
