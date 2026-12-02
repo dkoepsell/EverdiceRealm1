@@ -169,8 +169,8 @@ export function startSkirmish(opts: {
     s.grid = buildGrid({
       seed: opts.tactical.seed,
       theme: opts.tactical.theme,
-      party: [{ id: PC_TOKEN, name: c.name, speed: s.pc.speed, reachFt: weaponReach(c.equippedWeapon) }],
-      foes: enemies.map((e, i) => ({ id: e.id, name: e.name, speed: e.speed, zone: zone(i) })),
+      party: [{ id: PC_TOKEN, name: c.name, speed: s.pc.speed, reachFt: weaponReach(c.equippedWeapon), art: String(c.class ?? "").toLowerCase() }],
+      foes: enemies.map((e, i) => ({ id: e.id, name: e.name, speed: e.speed, zone: zone(i), art: e.key ?? e.name })),
     });
     s.log.push({ round: 1, who: "system", text: "The battle map is laid out.", detail: ["Each square is 5 feet. Move up to your speed on your turn, before or after your action."] });
   }

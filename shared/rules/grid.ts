@@ -55,7 +55,11 @@ export interface Token {
   reactionUsed?: boolean;
   /** Down, fled or otherwise out of the fight: no space, no reach. */
   out?: boolean;
-  /** Free-form art reference for the client (a miniature, later). */
+  /**
+   * What the figurine looks like in the tabletop view: a class for the party
+   * ("fighter", "wizard"...), a stat-block key or name for foes ("skeleton",
+   * "bandit_captain"). The client falls back to guessing from the name.
+   */
   art?: string;
 }
 

@@ -18,7 +18,7 @@ export async function partySeats(campaignId: number): Promise<PartySeat[]> {
     if (!ch) continue;
     seats.push({
       id: partyTokenId(ch.id), name: ch.name, speed: raceSpeed((ch as any).race),
-      reachFt: weaponReach(ch.equippedWeapon), down: (ch.hitPoints ?? 1) <= 0,
+      reachFt: weaponReach(ch.equippedWeapon), down: (ch.hitPoints ?? 1) <= 0, art: String(ch.class ?? "").toLowerCase(),
     });
   }
   const npcs = await storage.getCampaignNpcs(campaignId);
@@ -27,7 +27,7 @@ export async function partySeats(campaignId: number): Promise<PartySeat[]> {
     const npc = await storage.getNpc(cn.npcId);
     if (!npc) continue;
     seats.push({
-      id: companionTokenId(npc.name), name: npc.name, speed: 30, reachFt: 5,
+      id: companionTokenId(npc.name), name: npc.name, speed: 30, reachFt: 5, art: String((npc as any).occupation ?? (npc as any).role ?? "companion").toLowerCase(),
       down: (cn.currentHp ?? 1) <= 0 || /unconscious|dead/.test(String(cn.status ?? "")),
     });
   }
