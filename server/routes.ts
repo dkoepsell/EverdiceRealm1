@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { storage } from "./storage";
+import { internalTurnAuth } from "./internalTurn";
 import { buildTurnState, buildSpotlightDirective, type TurnState } from "./lib/turnOrder";
 import { describeRollForNarrator, isAttackRoll, rollSucceeded } from "./lib/rollNarration";
 import { resolveStoryPotion, potionPromptLine, vitalsLine } from "./play/storyHealing";
@@ -17836,7 +17837,7 @@ Example: [{"text":"Sneak past","description":"Use shadows to avoid detection","d
   });
 
   // Advance story based on player choice with continuity
-  app.post("/api/campaigns/:campaignId/advance-story", async (req, res) => {
+  app.post("/api/campaigns/:campaignId/advance-story", internalTurnAuth, async (req, res) => {
     try {
       const turnStartedAt = Date.now(); // turn_submitted latency (engagement report)
       if (!req.isAuthenticated()) {
