@@ -75,7 +75,7 @@ const commands = [
     .addSubcommand(subcommand =>
       subcommand
         .setName('link')
-        .setDescription('Deploy an Everdice campaign - creates a dedicated channel')
+        .setDescription('Link an Everdice campaign to this channel')
         .addStringOption(option =>
           option.setName('code')
             .setDescription('Campaign deployment code from Everdice')
@@ -100,6 +100,10 @@ const commands = [
       subcommand
         .setName('recap')
         .setDescription('Get the latest campaign recap'))
+    .addSubcommand(subcommand =>
+      subcommand
+        .setName('scene')
+        .setDescription('Show the current scene and choices in this channel'))
     .addSubcommand(subcommand =>
       subcommand
         .setName('status')
@@ -326,10 +330,10 @@ async function handleInteraction(interaction: ChatInputCommandInteraction, stora
           return;
         }
 
-        // Check if campaign is already deployed
-        if (campaign.isDiscordDeployed && campaign.discordChannelId) {
+        // Already linked somewhere else? Point there rather than double-linking.
+        if (campaign.isDiscordDeployed && campaign.discordChannelId && campaign.discordChannelId !== channelId) {
           await interaction.reply({
-            content: `⚠️ This campaign is already deployed to Discord! Use \`/everdice unlink\` in the linked channel first, or continue using the existing deployment.`,
+            content: `⚠️ **${campaign.title}** is already linked to <#${campaign.discordChannelId}>. Run \`/everdice unlink\` there first to move it here.`,
             ephemeral: true
           });
           return;
@@ -337,46 +341,34 @@ async function handleInteraction(interaction: ChatInputCommandInteraction, stora
 
         await interaction.deferReply();
 
-        // Create a dedicated channel for this campaign
-        const channelResult = await createCampaignChannel(guildId!, campaign.title);
-        
-        if (!channelResult) {
-          await interaction.editReply({
-            content: '❌ Failed to create campaign channel. Make sure the bot has "Manage Channels" permission.',
-          });
-          return;
-        }
-        
-        // Update campaign with Discord channel info
+        // Link the campaign to THIS channel (no separate channel is created).
         await storage.updateCampaign(campaign.id, {
           discordGuildId: guildId,
-          discordChannelId: channelResult.channelId,
+          discordChannelId: channelId,
           isDiscordDeployed: true
         });
-        
+
         const embed = new EmbedBuilder()
           .setColor(0xD4A574)
-          .setTitle('🗡️ Campaign Deployed!')
-          .setDescription(`**${campaign.title}** now has its own channel!`)
+          .setTitle('🗡️ Campaign Linked!')
+          .setDescription(`**${campaign.title}** is now linked to this channel. Game events post here, and you can play from here.`)
           .addFields(
-            { name: 'Campaign Channel', value: `<#${channelResult.channelId}>`, inline: true },
             { name: 'Session', value: `#${campaign.currentSession}`, inline: true },
             { name: 'Difficulty', value: campaign.difficulty, inline: true }
           )
           .setFooter({ text: 'Everdice • Your Adventure Awaits' });
-        
+
         await interaction.editReply({ embeds: [embed] });
 
-        // Send welcome message in the new channel
-        const newChannel = await discordClient!.channels.fetch(channelResult.channelId) as TextChannel;
-        if (newChannel) {
-          const welcomeEmbed = new EmbedBuilder()
-            .setColor(0xD4A574)
-            .setTitle(`⚔️ Welcome to ${campaign.title}`)
-            .setDescription('This channel is linked to your Everdice campaign. All game events will be posted here automatically.\n\n**Commands:**\n• `/everdice connect` - Link your Discord to your Everdice character\n• `/everdice roll 1d20` - Roll dice\n• `/everdice recap` - Get story recap\n• `/everdice status` - Campaign status')
-            .setFooter({ text: 'Everdice • Let the adventure begin!' });
-          await newChannel.send({ embeds: [welcomeEmbed] });
-        }
+        // Welcome, then the current scene with choice buttons, so the channel
+        // lands in a playable state immediately.
+        await sendToChannel(channelId, new EmbedBuilder()
+          .setColor(0xD4A574)
+          .setTitle(`⚔️ Welcome to ${campaign.title}`)
+          .setDescription('This channel is linked to your Everdice campaign. Game events post here.\n\n**Commands:**\n• `/everdice connect` - Link your Discord to your character\n• `/everdice scene` - Show the current scene and choices\n• `/everdice recap` - The story so far\n• `/everdice status` - Campaign status\n• `/everdice roll 1d20` - Roll dice')
+          .setFooter({ text: 'Everdice • Let the adventure begin!' }));
+
+        await postCurrentScene(campaign, storage);
         break;
       }
 
@@ -434,20 +426,23 @@ async function handleInteraction(interaction: ChatInputCommandInteraction, stora
           return;
         }
         
-        // Get latest session data for recap
-        const sessions = await storage.getCampaignSessions(campaign.id);
-        const currentSession = sessions.find((s: any) => s.sessionNumber === campaign.currentSession);
-        
+        // The live narrative is the current session's `narrative` column
+        // (written every turn). Fall back to the latest turn-log entry, then to
+        // the older storyState shape for campaigns that predate those.
         let recapText = 'No story entries yet. Start playing to generate a recap!';
-        if (currentSession?.storyState) {
-          const storyState = typeof currentSession.storyState === 'string' 
-            ? JSON.parse(currentSession.storyState) 
-            : currentSession.storyState;
-          
-          if (storyState.narrative) {
-            recapText = storyState.narrative.slice(0, 3500);
-          } else if (storyState.currentScene) {
-            recapText = storyState.currentScene.slice(0, 3500);
+        const recapSession = await storage.getCurrentSession(campaign.id);
+        if (recapSession?.narrative) {
+          recapText = recapSession.narrative.slice(0, 3500);
+        } else {
+          const [latestTurn] = await storage.getCampaignTurnLog(campaign.id, { limit: 1 });
+          if (latestTurn?.narrative) {
+            recapText = latestTurn.narrative.slice(0, 3500);
+          } else if (recapSession?.storyState) {
+            const storyState = typeof recapSession.storyState === 'string'
+              ? JSON.parse(recapSession.storyState)
+              : recapSession.storyState;
+            if (storyState?.narrative) recapText = storyState.narrative.slice(0, 3500);
+            else if (storyState?.currentScene) recapText = storyState.currentScene.slice(0, 3500);
           }
         }
         
@@ -462,9 +457,28 @@ async function handleInteraction(interaction: ChatInputCommandInteraction, stora
         break;
       }
       
+      case 'scene': {
+        const campaign = await storage.getCampaignByDiscordChannel(channelId);
+        if (!campaign) {
+          await interaction.reply({
+            content: '❌ No campaign is linked to this channel. Use `/everdice link <code>` to connect a campaign.',
+            ephemeral: true
+          });
+          return;
+        }
+        await interaction.deferReply({ ephemeral: true });
+        const posted = await postCurrentScene(campaign, storage);
+        await interaction.editReply({
+          content: posted
+            ? '📍 Posted the current scene and choices above. Tap a choice to take your turn — run `/everdice connect` first if you have not linked your character.'
+            : '❌ Could not load the current scene right now. Try again in a moment.'
+        });
+        break;
+      }
+
       case 'status': {
         const campaign = await storage.getCampaignByDiscordChannel(channelId);
-        
+
         if (!campaign) {
           await interaction.reply({
             content: '❌ No campaign is linked to this channel. Use `/everdice link <code>` to connect a campaign.',
@@ -654,38 +668,40 @@ export async function initDiscord(storage?: any): Promise<boolean> {
               return;
             }
 
-            // Check if user is a participant in this campaign
-            const participants = await storage.getCampaignParticipants(campaignId);
-            const isParticipant = participants.some((p: any) => p.userId === everdiceUser.id);
-            
-            if (!isParticipant) {
-              await interaction.reply({ 
-                content: '❌ You are not a participant in this campaign.', 
-                ephemeral: true 
-              });
-              return;
-            }
-
-            // Get the current session to find the available choices
+            // Fetch the campaign first so the owner (DM) is authorized to play
+            // their own character, not only seated participants.
             const campaign = await storage.getCampaign(campaignId);
             if (!campaign) {
               await interaction.reply({ content: '❌ Campaign not found.', ephemeral: true });
               return;
             }
 
-            const sessions = await storage.getCampaignSessions(campaignId);
-            const currentSession = sessions.find((s: any) => s.sessionNumber === campaign.currentSession);
-            
-            if (!currentSession?.storyState) {
+            const participants = await storage.getCampaignParticipants(campaignId);
+            const canPlay = campaign.userId === everdiceUser.id
+              || participants.some((p: any) => p.userId === everdiceUser.id);
+
+            if (!canPlay) {
+              await interaction.reply({
+                content: '❌ You are not part of this campaign.',
+                ephemeral: true
+              });
+              return;
+            }
+
+            // Read the available choices from the current session's `choices`
+            // column — the same source advanceSessionStory writes every turn and
+            // that postCurrentScene builds its buttons from, so a tapped index
+            // always lines up with what was shown.
+            const currentSession = await storage.getCurrentSession(campaignId);
+            if (!currentSession) {
               await interaction.reply({ content: '❌ No active story to make choices in.', ephemeral: true });
               return;
             }
 
-            const storyState = typeof currentSession.storyState === 'string' 
-              ? JSON.parse(currentSession.storyState) 
-              : currentSession.storyState;
-
-            const choices = storyState.choices || [];
+            const rawChoices = (currentSession as any).choices;
+            const choices: string[] = Array.isArray(rawChoices)
+              ? rawChoices
+              : (typeof rawChoices === 'string' ? JSON.parse(rawChoices) : []);
             if (choiceIndex >= choices.length) {
               await interaction.reply({ content: '❌ That choice is no longer available.', ephemeral: true });
               return;
@@ -872,6 +888,29 @@ export function createRollEmbed(characterName: string, rollType: string, result:
       { name: 'Result', value: `**${result}**`, inline: true },
       { name: 'Roll', value: breakdown, inline: true }
     );
+}
+
+// Post the current scene (latest narrative + current choices) into a campaign's
+// linked channel, so a player can take a turn from Discord on demand. Reads the
+// authoritative current session columns, matching what the button handler
+// validates a tapped choice against.
+async function postCurrentScene(campaign: any, storage: any): Promise<boolean> {
+  try {
+    const session = await storage.getCurrentSession(campaign.id);
+    let narrative: string = session?.narrative || '';
+    if (!narrative) {
+      const [latest] = await storage.getCampaignTurnLog(campaign.id, { limit: 1 });
+      narrative = latest?.narrative || campaign.description || 'Your adventure awaits. Take a turn in Everdice to begin.';
+    }
+    const rawChoices = session?.choices;
+    const choices: string[] = Array.isArray(rawChoices)
+      ? rawChoices
+      : (typeof rawChoices === 'string' ? JSON.parse(rawChoices) : []);
+    return await postCampaignEvent(campaign, 'story_update', { content: narrative, choices });
+  } catch (error: any) {
+    console.error('[Discord] Failed to post current scene:', error.message);
+    return false;
+  }
 }
 
 // Post campaign event to Discord (for auto-posting from Everdice)
