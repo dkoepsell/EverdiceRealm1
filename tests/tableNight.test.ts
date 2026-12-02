@@ -10,7 +10,7 @@ import { PREGENS, isGuestUsername, pregenByKey, pregenCards } from "../shared/ru
 import { pregenCharacterRow } from "../server/play/table/pregenRow";
 import { type CompanionView, intentsPromptLine, parseIntents, pickMoment } from "../server/play/companions/companions";
 import type { DeedTag } from "../shared/ledger";
-import { WHATS_NEW, seenTipId, shouldShowWhatsNew } from "../shared/whatsNew";
+import { EARLIER, WHATS_NEW, seenTipId, shouldShowWhatsNew } from "../shared/whatsNew";
 
 let failures = 0;
 let checks = 0;
@@ -102,8 +102,11 @@ check("with only friend-played companions, no moment", pickMoment([mira, tor], {
 
 console.log("\nWhat's new");
 const old = "2025-01-01T00:00:00.000Z";
-check("eight cards, each with a try-it and a link", WHATS_NEW.length === 8 && WHATS_NEW.every((c) => c.tryIt && c.href.startsWith("/")));
-check("no em-dashes in the copy", WHATS_NEW.every((c) => !/\u2014/.test(c.title + c.body + c.tryIt)));
+check("table night's eight cards are kept under Earlier", EARLIER.length === 8 && EARLIER.every((c) => c.tryIt && c.href.startsWith("/")));
+check("this release: battle maps first, each card with a try-it and a link", WHATS_NEW[0].id === "battle-maps" && WHATS_NEW.every((c) => c.tryIt && c.href.startsWith("/")));
+check("the new views come with how-to steps", ["battle-maps", "tabletop"].every((id) => (WHATS_NEW.find((c) => c.id === id)?.steps?.length ?? 0) >= 3));
+check("no em-dashes in the copy", [...WHATS_NEW, ...EARLIER].every((c) => !/\u2014/.test(c.title + c.body + c.tryIt + (c.steps ?? []).join(" "))));
+check("players who saw table night see this one", shouldShowWhatsNew({ createdAt: old, onboardingState: { seenTips: ["whatsnew:2026-12-table-night"] } }));
 check("a returning player sees it", shouldShowWhatsNew({ createdAt: old, onboardingState: {} }));
 check("once seen, not again", !shouldShowWhatsNew({ createdAt: old, onboardingState: { seenTips: [seenTipId()] } }));
 check("guests don't see it", !shouldShowWhatsNew({ createdAt: old, onboardingState: { guest: true } }));
