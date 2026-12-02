@@ -10,13 +10,44 @@
  * Click an empty square to plan your move (click it again to clear it); click
  * a foe to target it.
  */
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Box, Grid3x3 } from "lucide-react";
+import { Figurine } from "./Figurine";
 import {
   type Cell, type RangeBand, type TacticalGrid, type Template, SQUARE_FT, activeTokens, applyMove, attackGeometry, cloneGrid,
   key, movementBudget, planMove, reachableCells, templateCells, tokenById, withinReach,
 } from "@shared/rules/grid";
 
 const INK = "#3b2a17";
+
+// ── the tabletop camera ──────────────────────────────────────────────────────
+// Looking across the table from the party's side: the map is squashed in depth
+// and sheared, a cheap oblique view that keeps every square a parallelogram,
+// so the same click targets and overlays work through one SVG transform.
+
+export type MapCamera = "top" | "table";
+const DEPTH = 0.55;      // rows shrink to 55% height
+const SHEAR = -0.35;     // farther rows shift right
+const RISE = 84;         // room above the back row for figures to stand in
+const WALL_H = 22;       // how tall a wall stands, in screen px
+
+/** Grid pixels (the top-down drawing) to screen pixels in the tabletop view. */
+export function tableProject(px: number, py: number, mapH: number): { x: number; y: number } {
+  return { x: px + SHEAR * py - SHEAR * mapH, y: DEPTH * py + RISE };
+}
+
+const CAMERA_KEY = "everdice.mapCamera";
+/** Each player's choice of camera, remembered per browser. */
+export function useMapCamera(): [MapCamera, (c: MapCamera) => void] {
+  const read = (): MapCamera => { try { return window.localStorage.getItem(CAMERA_KEY) === "top" ? "top" : "table"; } catch { return "table"; } };
+  const [cam, setCam] = useState<MapCamera>(read);
+  useEffect(() => {
+    const on = (e: StorageEvent) => { if (e.key === CAMERA_KEY) setCam(read()); };
+    window.addEventListener("storage", on);
+    return () => window.removeEventListener("storage", on);
+  }, []);
+  return [cam, (c) => { setCam(c); try { window.localStorage.setItem(CAMERA_KEY, c); } catch { /* keep for this page */ } }];
+}
 const PARTY = "#2f4f6b";
 const FOE = "#8c2f1e";
 const S = 40;
@@ -72,13 +103,16 @@ export function previewTurn(p: Pick<BattleMapProps, "grid" | "meId" | "destinati
   return { ok: true, costFt, leftFt: movementBudget(me), provokers, attack };
 }
 
-function Terrain({ g }: { g: TacticalGrid }) {
+/** The map's ground. In the tabletop view pillars and trees only leave a footprint here; they stand up separately. */
+function Terrain({ g, flatOnly }: { g: TacticalGrid; flatOnly?: boolean }) {
   const out: JSX.Element[] = [];
   for (let y = 0; y < g.h; y++) {
     for (let x = 0; x < g.w; x++) {
       const t = g.terrain[y][x];
       const cx = x * S + S / 2, cy = y * S + S / 2;
-      if (t === "#") {
+      if (flatOnly && (t === "o" || t === "T")) {
+        out.push(<circle key={`f${x},${y}`} cx={cx} cy={cy} r={S * 0.38} fill={INK} opacity={0.18} />);
+      } else if (t === "#") {
         out.push(<rect key={`w${x},${y}`} x={x * S} y={y * S} width={S} height={S} fill="#6b5236" />);
         out.push(<rect key={`h${x},${y}`} x={x * S} y={y * S} width={S} height={S} fill="url(#bm-hatch)" />);
       } else if (t === "o") {
@@ -93,6 +127,84 @@ function Terrain({ g }: { g: TacticalGrid }) {
     }
   }
   return <>{out}</>;
+}
+
+/** Walls, pillars, trees and figurines standing up in the tabletop view, back to front. */
+function Upright({ g, meId, targetId, onPickTarget, disabled }: { g: TacticalGrid; meId: string; targetId?: string | null; onPickTarget?: (id: string) => void; disabled?: boolean }) {
+  const H = g.h * S;
+  const P = (px: number, py: number) => tableProject(px, py, H);
+  const items: Array<{ depth: number; order: number; el: JSX.Element }> = [];
+  for (let y = 0; y < g.h; y++) {
+    for (let x = 0; x < g.w; x++) {
+      const t = g.terrain[y][x];
+      if (t === "#") {
+        const a = P(x * S, y * S), b = P((x + 1) * S, y * S), c = P((x + 1) * S, (y + 1) * S), d = P(x * S, (y + 1) * S);
+        // The nearest row is a low curb, so it doesn't hide the figures standing behind it.
+        const hgt = y === g.h - 1 ? 6 : WALL_H;
+        const up = (p: { x: number; y: number }) => `${p.x},${p.y - hgt}`;
+        const frontOpen = y + 1 >= g.h || g.terrain[y + 1][x] !== "#";
+        const sideOpen = x - 1 < 0 || g.terrain[y][x - 1] !== "#";
+        items.push({
+          depth: y, order: 0,
+          el: (
+            <g key={`W${x},${y}`} pointerEvents="none">
+              {sideOpen && <polygon points={`${a.x},${a.y} ${d.x},${d.y} ${up(d)} ${up(a)}`} fill="#4f3c27" stroke={INK} strokeWidth={0.8} />}
+              {frontOpen && <polygon points={`${d.x},${d.y} ${c.x},${c.y} ${up(c)} ${up(d)}`} fill="#5e472e" stroke={INK} strokeWidth={0.8} />}
+              <polygon points={`${up(a)} ${up(b)} ${up(c)} ${up(d)}`} fill="#7a6040" stroke={INK} strokeWidth={0.8} />
+            </g>
+          ),
+        });
+      } else if (t === "o" || t === "T") {
+        const p = P(x * S + S / 2, y * S + S / 2);
+        items.push({
+          depth: y + 0.5, order: 0,
+          el: t === "o" ? (
+            <g key={`O${x},${y}`} transform={`translate(${p.x},${p.y})`} pointerEvents="none">
+              <ellipse cx={4} cy={2} rx={15} ry={6} fill="#000" opacity={0.25} />
+              <rect x={-11} y={-50} width={22} height={50} fill="#cdbb90" stroke={INK} strokeWidth={1.5} />
+              <path d="M-5 -48V-2M4 -48V-2" stroke={INK} strokeWidth={0.8} opacity={0.4} />
+              <ellipse cy={0} rx={11} ry={5} fill="#cdbb90" stroke={INK} strokeWidth={1.5} />
+              <ellipse cy={-50} rx={13} ry={5.5} fill="#ddd0a8" stroke={INK} strokeWidth={1.5} />
+            </g>
+          ) : (
+            <g key={`T${x},${y}`} transform={`translate(${p.x},${p.y})`} pointerEvents="none">
+              <ellipse cx={5} cy={2} rx={18} ry={7} fill="#000" opacity={0.25} />
+              <path d="M-4 0L-3 -26L3 -26L4 0Z" fill="#6b4a32" stroke={INK} strokeWidth={1.2} />
+              <circle cy={-40} r={20} fill="#7f9a5e" stroke={INK} strokeWidth={1.5} />
+              <circle cx={-8} cy={-48} r={11} fill="#93ad72" stroke={INK} strokeWidth={1.2} />
+              <circle cx={9} cy={-44} r={10} fill="#8aa468" stroke={INK} strokeWidth={1.2} />
+            </g>
+          ),
+        });
+      }
+    }
+  }
+  for (const t of g.tokens) {
+    const p = P(t.x * S + S / 2, t.y * S + S / 2 + S * 0.08);
+    const clickable = !disabled && t.side === "foe" && !t.out && !!onPickTarget;
+    items.push({
+      depth: t.y + 0.5, order: t.out ? 0 : 1,
+      el: (
+        <g key={`F${t.id}`}>
+          <Figurine token={t} x={p.x} y={p.y} scale={0.95} active={t.id === meId} targeted={t.id === targetId}
+            onClick={clickable ? () => onPickTarget!(t.id) : undefined} />
+        </g>
+      ),
+    });
+  }
+  items.sort((a, b) => a.depth - b.depth || a.order - b.order);
+  // Name tags for you and your target go on top of everything, above the figure's head.
+  const tags = g.tokens.filter((t) => (t.id === meId || t.id === targetId) && !t.out).map((t) => {
+    const p = P(t.x * S + S / 2, t.y * S + S / 2);
+    const w = t.name.length * 6.6 + 12;
+    return (
+      <g key={`L${t.id}`} pointerEvents="none">
+        <rect x={p.x - w / 2} y={p.y - 92} width={w} height={17} rx={3} fill="#f4ebd6" stroke={t.side === "party" ? PARTY : FOE} strokeWidth={1} opacity={0.94} />
+        <text x={p.x} y={p.y - 79.5} textAnchor="middle" fontFamily="Alegreya, Georgia, serif" fontSize={11.5} fill={INK}>{t.name}</text>
+      </g>
+    );
+  });
+  return <>{items.map((i) => i.el)}{tags}</>;
 }
 
 export function BattleMap(props: BattleMapProps) {
@@ -123,7 +235,13 @@ export function BattleMap(props: BattleMapProps) {
   const standAt = destination ?? (me ? { x: me.x, y: me.y } : null);
   const areaCells = useMemo(() => (props.area && standAt ? new Set(templateCells(g, props.area(standAt)).map(key)) : null), [g, props.area, standAt]);
 
+  const [camera, setCamera] = useMapCamera();
+  const table = camera === "table";
   const W = g.w * S, H = g.h * S;
+  // The tabletop view needs room for the shear and for figures standing on the back row.
+  const VW = table ? W + Math.abs(SHEAR) * H : W;
+  const VH = table ? DEPTH * H + RISE + 24 : H;
+  const flat = table ? `matrix(1,0,${SHEAR},${DEPTH},${-SHEAR * H},${RISE})` : undefined;
   const clickCell = (c: Cell) => {
     if (disabled || !props.onPickDestination) return;
     if (destination && destination.x === c.x && destination.y === c.y) props.onPickDestination(null);
@@ -132,8 +250,20 @@ export function BattleMap(props: BattleMapProps) {
 
   return (
     <div className="space-y-1.5" data-testid="battle-map">
-      <div className="rounded-lg overflow-hidden border-[3px] border-[#5a3e22] shadow-[inset_0_0_30px_rgba(60,35,10,0.5)] bg-[#e9dbb5]">
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block select-none" role="img"
+      <div className="flex justify-end">
+        <div role="group" aria-label="Map camera" className="inline-flex overflow-hidden rounded border border-stone-600 text-[11px]">
+          <button type="button" aria-pressed={!table} onClick={() => setCamera("top")} data-testid="map-camera-top"
+            className={`flex items-center gap-1 px-2 py-1 ${!table ? "bg-amber-200 text-stone-900" : "text-stone-300 hover:bg-stone-800"}`}>
+            <Grid3x3 className="h-3.5 w-3.5" />Top-down
+          </button>
+          <button type="button" aria-pressed={table} onClick={() => setCamera("table")} data-testid="map-camera-table"
+            className={`flex items-center gap-1 px-2 py-1 ${table ? "bg-amber-200 text-stone-900" : "text-stone-300 hover:bg-stone-800"}`}>
+            <Box className="h-3.5 w-3.5" />Tabletop
+          </button>
+        </div>
+      </div>
+      <div className={`rounded-lg overflow-hidden border-[3px] border-[#5a3e22] shadow-[inset_0_0_30px_rgba(60,35,10,0.5)] ${table ? "bg-[#3a2a1a]" : "bg-[#e9dbb5]"}`}>
+        <svg viewBox={`0 0 ${VW} ${VH}`} className="w-full h-auto block select-none" role="img"
           aria-label={`Battle map, ${g.w} by ${g.h} squares of 5 feet. ${activeTokens(g).map((t) => `${t.name} ${t.side === "foe" ? "(foe)" : ""}`).join(", ")}.`}>
           <defs>
             <filter id="bm-paper" x="0" y="0" width="100%" height="100%">
@@ -151,6 +281,14 @@ export function BattleMap(props: BattleMapProps) {
               <circle cx="3" cy="4" r="1.6" fill={INK} opacity={0.45} /><circle cx="10" cy="9" r="2" fill={INK} opacity={0.35} /><circle cx="6" cy="12" r="1.1" fill={INK} opacity={0.4} />
             </pattern>
           </defs>
+          {table && (
+            <>
+              <radialGradient id="bm-table" cx="50%" cy="40%" r="75%"><stop offset="0" stopColor="#6e5237" /><stop offset="1" stopColor="#2e2116" /></radialGradient>
+              <rect width={VW} height={VH} fill="url(#bm-table)" />
+            </>
+          )}
+          <g transform={flat}>
+          {table && <rect x={-10} y={-10} width={W + 20} height={H + 20} fill="#000" opacity={0.35} />}
           <rect width={W} height={H} fill={g.theme === "wilds" ? "#e4dbb0" : "#ecdfbd"} />
           <rect width={W} height={H} filter="url(#bm-paper)" />
 
@@ -160,7 +298,7 @@ export function BattleMap(props: BattleMapProps) {
           {areaCells && Array.from(areaCells).map((k) => { const [x, y] = k.split(",").map(Number); return <rect key={`a${k}`} x={x * S} y={y * S} width={S} height={S} fill="#d97a3a" opacity={0.28} stroke="#9a3f17" strokeWidth={1} strokeDasharray="4 3" />; })}
 
           <g filter="url(#bm-wobble)">
-            <Terrain g={g} />
+            <Terrain g={g} flatOnly={table} />
             {/* grid */}
             {Array.from({ length: g.w + 1 }, (_, x) => <line key={`gx${x}`} x1={x * S} y1={0} x2={x * S} y2={H} stroke={INK} strokeOpacity={0.16} />)}
             {Array.from({ length: g.h + 1 }, (_, y) => <line key={`gy${y}`} x1={0} y1={y * S} x2={W} y2={y * S} stroke={INK} strokeOpacity={0.16} />)}
@@ -181,8 +319,8 @@ export function BattleMap(props: BattleMapProps) {
               onClick={() => clickCell({ x, y })} />
           )))}
 
-          {/* tokens */}
-          {g.tokens.map((t) => {
+          {/* tokens (top-down) */}
+          {!table && g.tokens.map((t) => {
             const isMe = t.id === meId;
             const ring = t.side === "party" ? PARTY : FOE;
             const cx = t.x * S + S / 2, cy = t.y * S + S / 2;
@@ -201,6 +339,10 @@ export function BattleMap(props: BattleMapProps) {
               </g>
             );
           })}
+          </g>
+
+          {/* standing scenery and figurines (tabletop) */}
+          {table && <Upright g={g} meId={meId} targetId={targetId} onPickTarget={props.onPickTarget} disabled={disabled} />}
         </svg>
       </div>
       <MapLegend preview={preview} hasDestination={!!destination} targetName={targetId ? tokenById(g, targetId)?.name : undefined} />
@@ -234,7 +376,7 @@ function MapLegend({ preview, hasDestination, targetName }: { preview: MovePrevi
   return (
     <div className="text-[11px] leading-snug space-y-0.5" data-testid="battle-map-preview">
       {lines.map((l, i) => <p key={i} className={tone[l.tone]}>{l.text}</p>)}
-      <p className="text-slate-500">Each square is {SQUARE_FT} ft. Shaded blue: where you can walk. Shaded rust: foes' reach. Hatched: walls. Dotted: difficult terrain (double cost).</p>
+      <p className="text-slate-500">Each square is {SQUARE_FT} ft. Shaded blue: where you can walk. Shaded rust: foes' reach. Walls block the way; pillars and trees give cover. Dotted: difficult terrain (double cost).</p>
     </div>
   );
 }

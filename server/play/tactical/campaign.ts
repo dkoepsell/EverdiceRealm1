@@ -23,8 +23,8 @@ export const partyTokenId = (characterId: number) => `pc:${characterId}`;
 export const companionTokenId = (name: string) => `npc:${name}`;
 export const foeTokenId = (name: string) => `foe:${name}`;
 
-export interface PartySeat { id: string; name: string; speed: number; reachFt: number; down: boolean }
-export interface FoeSeat { name: string; status?: string; currentHp?: number; zone?: string; speed?: number }
+export interface PartySeat { id: string; name: string; speed: number; reachFt: number; down: boolean; art?: string }
+export interface FoeSeat { name: string; status?: string; currentHp?: number; zone?: string; speed?: number; srdKey?: string | null }
 
 /** Still in the fight (not defeated, fled, surrendered or down). */
 export function foeIsUp(f: FoeSeat): boolean {
@@ -53,8 +53,8 @@ export function syncCampaignGrid(prev: TacticalGrid | undefined | null, opts: { 
     const g = buildGrid({
       seed: opts.seed,
       theme: opts.theme,
-      party: opts.party.map((p) => ({ id: p.id, name: p.name, speed: p.speed, reachFt: p.reachFt, out: p.down })),
-      foes: opts.foes.map((f) => ({ id: foeTokenId(f.name), name: f.name, speed: f.speed, zone: asZone(f.zone), out: !foeIsUp(f) })),
+      party: opts.party.map((p) => ({ id: p.id, name: p.name, speed: p.speed, reachFt: p.reachFt, out: p.down, art: p.art })),
+      foes: opts.foes.map((f) => ({ id: foeTokenId(f.name), name: f.name, speed: f.speed, zone: asZone(f.zone), out: !foeIsUp(f), art: f.srdKey ?? f.name })),
     });
     return g;
   }
@@ -70,6 +70,7 @@ export function syncCampaignGrid(prev: TacticalGrid | undefined | null, opts: { 
     t.speed = p.speed;
     t.reachFt = p.reachFt;
     t.out = p.down || undefined;
+    if (p.art) t.art = p.art;
   }
   for (const f of opts.foes) {
     const id = foeTokenId(f.name);
@@ -77,10 +78,11 @@ export function syncCampaignGrid(prev: TacticalGrid | undefined | null, opts: { 
     if (!t) {
       // Reinforcements come in from the far side.
       const c = nearestOpen(g, { x: g.w - 2, y: Math.floor(g.h / 2) });
-      t = { id, name: f.name, side: "foe", x: c.x, y: c.y, speed: f.speed ?? 30, movedFt: 0, reachFt: SQUARE_FT };
+      t = { id, name: f.name, side: "foe", x: c.x, y: c.y, speed: f.speed ?? 30, movedFt: 0, reachFt: SQUARE_FT, art: f.srdKey ?? f.name };
       g.tokens.push(t);
     }
     t.out = !foeIsUp(f) || undefined;
+    if (!t.art) t.art = f.srdKey ?? f.name;
   }
   return g;
 }
