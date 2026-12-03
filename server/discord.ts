@@ -3,6 +3,8 @@
 // Uses DISCORD_BOT_TOKEN environment variable for bot authentication
 
 import { Client, GatewayIntentBits, TextChannel, EmbedBuilder, REST, Routes, SlashCommandBuilder, ChatInputCommandInteraction, Events, ChannelType, ThreadChannel, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import { internalTurnsEnabled } from './internalTurn';
+import { combatTurnButtonRow, handleCombatInteraction, isCombatInteraction } from './discordCombat';
 
 const DISCORD_APP_ID = '1463731212848992426';
 
@@ -104,6 +106,15 @@ const commands = [
       subcommand
         .setName('scene')
         .setDescription('Show the current scene and choices in this channel'))
+    .addSubcommand(subcommand =>
+      subcommand
+        .setName('do')
+        .setDescription('Take your turn with your own action instead of a listed choice')
+        .addStringOption(option =>
+          option.setName('action')
+            .setDescription('What your character does, e.g. "examine the seam carefully"')
+            .setRequired(true)
+            .setMaxLength(500)))
     .addSubcommand(subcommand =>
       subcommand
         .setName('status')
@@ -491,9 +502,62 @@ async function handleInteraction(interaction: ChatInputCommandInteraction, stora
         const posted = await postCurrentScene(campaign, storage);
         await interaction.editReply({
           content: posted
-            ? '📍 Posted the current scene and choices above. Tap a choice to take your turn — run `/everdice connect` first if you have not linked your character.'
+            ? '📍 Posted the current scene and choices above. Tap a choice to take your turn, or type your own with `/everdice do`. Run `/everdice connect` first if you have not linked your character.'
             : '❌ Could not load the current scene right now. Try again in a moment.'
         });
+        break;
+      }
+
+      case 'do': {
+        const action = interaction.options.getString('action', true).trim();
+        const campaign = await storage.getCampaignByDiscordChannel(channelId);
+        if (!campaign) {
+          await interaction.reply({
+            content: '❌ No campaign is linked to this channel. Use `/everdice link <code>` to connect a campaign.',
+            ephemeral: true
+          });
+          return;
+        }
+        if (!action) {
+          await interaction.reply({ content: '❌ Say what your character does, e.g. `/everdice do action: examine the seam carefully`.', ephemeral: true });
+          return;
+        }
+
+        const everdiceUser = await storage.getUserByDiscordId(interaction.user.id);
+        if (!everdiceUser) {
+          await interaction.reply({
+            content: '❌ Connect your Everdice account first: run `/everdice connect`, then enter the code under **Profile Settings → Connect Discord** in Everdice.',
+            ephemeral: true
+          });
+          return;
+        }
+
+        // Same gate as the choice buttons: the owner or a seated participant.
+        const participants = await storage.getCampaignParticipants(campaign.id);
+        const canPlay = campaign.userId === everdiceUser.id
+          || participants.some((p: any) => p.userId === everdiceUser.id);
+        if (!canPlay) {
+          await interaction.reply({ content: '❌ You are not part of this campaign.', ephemeral: true });
+          return;
+        }
+
+        // Queue it exactly like a tapped choice; the processor sends the text to
+        // /advance-story, which validates free text and enforces turn order the
+        // same way it does for an action typed in the web app.
+        await storage.createPendingDiscordChoice({
+          campaignId: campaign.id,
+          sessionNumber: campaign.currentSession,
+          discordUserId: interaction.user.id,
+          userId: everdiceUser.id,
+          choiceIndex: -1, // free-text action, not one of the listed choices
+          choiceText: action
+        });
+
+        await interaction.reply({
+          content: `🎲 **${interaction.user.displayName}**: "${action}"\n\n*The story will continue in a moment.*`,
+          ephemeral: false
+        });
+        console.log(`[Discord] Free-text action stored: Campaign ${campaign.id} by ${interaction.user.displayName}: "${action.slice(0, 60)}"`);
         break;
       }
 
@@ -684,6 +748,20 @@ export async function initDiscord(storage?: any): Promise<boolean> {
         }
         
         // Handle button clicks for campaign choices
+        // Class-combat turn panel (discordCombat.ts): the public "Take your combat
+        // turn" button, and the private panel's selects and buttons.
+        if ((interaction.isButton() || interaction.isStringSelectMenu()) && isCombatInteraction(interaction.customId)) {
+          try {
+            await handleCombatInteraction(interaction, storage, sendToChannel);
+          } catch (err: any) {
+            console.error('[DiscordCombat] Interaction failed:', err?.message ?? err);
+            const msg = { content: '❌ Something went wrong with that combat action. Try again, or play this turn in Everdice.', ephemeral: true };
+            if (interaction.deferred || interaction.replied) await interaction.followUp(msg).catch(() => {});
+            else await interaction.reply(msg).catch(() => {});
+          }
+          return;
+        }
+
         if (interaction.isButton()) {
           const customId = interaction.customId;
           
@@ -946,7 +1024,17 @@ async function postCurrentScene(campaign: any, storage: any): Promise<boolean> {
     const choices: string[] = Array.isArray(rawChoices)
       ? rawChoices
       : (typeof rawChoices === 'string' ? JSON.parse(rawChoices) : []);
-    return await postCampaignEvent(campaign, 'story_update', { content: narrative, choices });
+    const posted = await postCampaignEvent(campaign, 'story_update', { content: narrative, choices });
+    // Mid-fight, also post the combat state with the turn-panel button.
+    const state = typeof session?.storyState === 'string' ? JSON.parse(session.storyState) : session?.storyState;
+    if (state?.inCombat && Array.isArray(state.combatants) && state.combatants.length > 0) {
+      await postCampaignEvent(campaign, 'combat_round', {
+        round: state.combatRound || 1,
+        description: 'The fight is on. Tap below to take your combat turn: attack, move, use an ability or drink a potion.',
+        combatants: state.combatants,
+      });
+    }
+    return posted;
   } catch (error: any) {
     console.error('[Discord] Failed to post current scene:', error.message);
     return false;
@@ -1038,6 +1126,10 @@ export async function postCampaignEvent(
           embed.addFields({ name: 'Combatants', value: combatantList, inline: false });
         }
         embed.setFooter({ text: 'Everdice • Combat Update' });
+        // The class-combat panel needs the combat routes over loopback.
+        if (internalTurnsEnabled()) {
+          return await sendToChannel(campaign.discordChannelId, embed, [combatTurnButtonRow(campaign.id)]);
+        }
         break;
       default:
         return false;
