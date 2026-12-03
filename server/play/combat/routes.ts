@@ -32,6 +32,7 @@ import {
 } from "@shared/rules/grid";
 import { foeTokenId, opportunityStrike, partyTokenId, writeZones } from "../tactical/campaign";
 import { campaignGrid } from "../tactical/load";
+import { internalTurnAuth } from "../../internalTurn";
 
 const cellOf = (v: unknown): Cell | null => {
   const o = v as any;
@@ -73,7 +74,7 @@ async function load(req: Request, res: Response) {
 const slotFree = (slots: any, level: number) => !!slots && (slots[`slotsLevel${level}Max`] ?? 0) > (slots[`slotsLevel${level}Used`] ?? 0);
 
 export function registerCombatRoutes(app: Express) {
-  app.get("/api/campaigns/:campaignId/combat-action/options", async (req, res) => {
+  app.get("/api/campaigns/:campaignId/combat-action/options", internalTurnAuth, async (req, res) => {
     try {
       const ctx = await load(req, res);
       if (!ctx) return;
@@ -136,7 +137,7 @@ export function registerCombatRoutes(app: Express) {
     }
   });
 
-  app.post("/api/campaigns/:campaignId/combat-action", async (req, res) => {
+  app.post("/api/campaigns/:campaignId/combat-action", internalTurnAuth, async (req, res) => {
     try {
       const ctx = await load(req, res);
       if (!ctx) return;

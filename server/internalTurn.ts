@@ -49,6 +49,9 @@ export interface AdvanceStoryInternalArgs {
   userId: number; // Everdice user id (resolve from storage.getUserByDiscordId)
   choice: string;
   intent?: string;
+  // A signed combat result from /combat-action ({ type: 'class_turn', token, ... }),
+  // verified by trustedRollResult exactly as for a web client.
+  rollResult?: unknown;
 }
 
 export interface AdvanceStoryInternalResult {
@@ -62,25 +65,40 @@ export interface AdvanceStoryInternalResult {
 export async function advanceStoryInternal(
   args: AdvanceStoryInternalArgs,
 ): Promise<AdvanceStoryInternalResult> {
+  return internalRequest(
+    "POST",
+    `/api/campaigns/${args.campaignId}/advance-story`,
+    args.userId,
+    { choice: args.choice, intent: args.intent, rollResult: args.rollResult },
+  );
+}
+
+// Call one of the routes that carry internalTurnAuth (advance-story and the
+// combat-action pair) over loopback, acting as `userId`.
+export async function internalRequest(
+  method: "GET" | "POST",
+  path: string,
+  userId: number,
+  body?: unknown,
+): Promise<AdvanceStoryInternalResult> {
   const secret = process.env[SECRET_ENV];
   if (!secret) {
     throw new Error(`${SECRET_ENV} is not set - internal turns are disabled`);
   }
   const port = parseInt(process.env.PORT || "3000", 10);
-  const payload = JSON.stringify({ choice: args.choice, intent: args.intent });
+  const payload = body === undefined ? "" : JSON.stringify(body);
 
   return new Promise<AdvanceStoryInternalResult>((resolve, reject) => {
     const reqHttp = http.request(
       {
         host: "127.0.0.1",
         port,
-        method: "POST",
-        path: `/api/campaigns/${args.campaignId}/advance-story`,
+        method,
+        path,
         headers: {
-          "content-type": "application/json",
-          "content-length": Buffer.byteLength(payload),
+          ...(payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}),
           "x-everdice-internal": secret,
-          "x-everdice-user": String(args.userId),
+          "x-everdice-user": String(userId),
         },
       },
       (res) => {
@@ -88,18 +106,18 @@ export async function advanceStoryInternal(
         res.setEncoding("utf8");
         res.on("data", (c) => (data += c));
         res.on("end", () => {
-          let body: any = data;
+          let parsed: any = data;
           try {
-            body = data ? JSON.parse(data) : null;
+            parsed = data ? JSON.parse(data) : null;
           } catch {
             /* leave body as raw text */
           }
-          resolve({ status: res.statusCode ?? 0, body });
+          resolve({ status: res.statusCode ?? 0, body: parsed });
         });
       },
     );
     reqHttp.on("error", reject);
-    reqHttp.write(payload);
+    if (payload) reqHttp.write(payload);
     reqHttp.end();
   });
 }
