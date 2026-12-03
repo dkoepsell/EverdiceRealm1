@@ -736,7 +736,8 @@ function validatePlayerChoice(
     { pattern: /\b(kill|murder|attack)\s+(myself|my\s+character)/i, reason: "You cannot intentionally kill your own character through narrative choice. Use the death saving throws system.", suggestion: "Try an action that your character would actually take in the situation." },
     { pattern: /\b(i\s+win|we\s+win|instant\s+victory|automatically\s+succeed)/i, reason: "Actions must be resolved through proper game mechanics, not declared outcomes.", suggestion: "Describe what your character attempts to do, then let the dice and DM determine the outcome." },
     { pattern: /\b(spawn|summon|create)\s+\d+\s+(gold|coins|items|weapons)/i, reason: "You cannot create items or currency out of nothing.", suggestion: "Look for treasure through exploration or earn gold through quests." },
-    { pattern: /\b(teleport|fly|cast)\b.*\b(without|no\s+spell)/i, reason: "Magical abilities require proper spells, class features, or items.", suggestion: "Use abilities your character actually possesses based on their class and level." },
+    // Only "without a spell/magic" — bare "without" rejected ordinary prose ("fly across without hesitation").
+    { pattern: /\b(teleport|fly|cast)\b.*\b(without\s+(a\s+|any\s+)?(spell|magic)|no\s+spell)/i, reason: "Magical abilities require proper spells, class features, or items.", suggestion: "Use abilities your character actually possesses based on their class and level." },
     { pattern: /\b(i\s+am\s+now\s+level\s*\d+|level\s+up\s+instantly)/i, reason: "Character progression happens through XP earned in gameplay.", suggestion: "Continue adventuring to earn experience points." },
   ];
   
@@ -747,13 +748,18 @@ function validatePlayerChoice(
   }
   
   // Check for metagaming (using out-of-character knowledge)
+  // "RAW" (Rules As Written) is matched case-sensitively against the original
+  // text: case-insensitively it caught the ordinary word "raw" and rejected the
+  // AI's own suggested choice "Dig into the stone with raw power...".
+  const rulesRef = { reason: "Describe your character's actions in-character, not rules references.", suggestion: "Describe what your character does or says, not rule mechanics." };
   const metagamingPatterns = [
-    { pattern: /\b(according\s+to\s+the\s+rules|by\s+the\s+book|RAW|rules\s+as\s+written)/i, reason: "Describe your character's actions in-character, not rules references.", suggestion: "Describe what your character does or says, not rule mechanics." },
+    { pattern: /\b(according\s+to\s+the\s+rules|by\s+the\s+book|rules\s+as\s+written)/i, ...rulesRef },
+    { pattern: /\bRAW\b/, ...rulesRef },
     { pattern: /\b(i\s+read\s+ahead|i\s+know\s+this\s+module|spoiler)/i, reason: "Please avoid using out-of-character knowledge.", suggestion: "React to the story as your character would, based on what they know." },
   ];
-  
+
   for (const mp of metagamingPatterns) {
-    if (mp.pattern.test(lowerChoice)) {
+    if (mp.pattern.test(choice)) {
       return { valid: false, reason: mp.reason, suggestion: mp.suggestion };
     }
   }
