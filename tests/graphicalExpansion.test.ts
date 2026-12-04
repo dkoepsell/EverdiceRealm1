@@ -11,6 +11,7 @@ import { buildDelveRoom } from "../client/src/expansions/graphical/pixel/delve";
 import { buildSettlement } from "../client/src/expansions/graphical/pixel/settlement";
 import { settlementLayout, type DistrictKind } from "../shared/wander/sites";
 import { expansionAccess, mergeExpansions } from "../shared/expansions";
+import { resolvePlace, sceneForTerrain, lightFromText } from "../client/src/expansions/graphical/pixel/place";
 import { mergeOnboardingState, stripProtectedOnboarding } from "../shared/onboarding";
 import { buildGrid } from "../shared/rules/grid";
 import type { Drawing } from "../client/src/expansions/graphical/pixel/engine";
@@ -34,14 +35,37 @@ assert.equal(pickScene("Nowhere in particular"), "road");
 
 const party = [{ name: "Brannoc", cls: "Fighter", hpPct: 0.7 }, { name: "Ilsa", cls: "Wizard" }, { name: "Tam", cls: "Rogue" }, { name: "Wren", cls: "Cleric" }, { name: "Odo", cls: "Bard" }, { name: "Kel", cls: "Ranger" }, { name: "Extra", cls: "Monk" }];
 const foes = [{ name: "Goblin", hpPct: 0.5 }, { name: "Skeleton" }, { name: "Dire Wolf" }, { name: "Ogre" }, { name: "Bandit Captain", out: true }];
-const kinds: SceneKind[] = ["tavern", "town", "dungeon", "crypt", "cave", "temple", "camp", "forest", "road", "swamp", "desert", "mountain", "snow"];
+const kinds: SceneKind[] = ["tavern", "town", "dungeon", "crypt", "cave", "temple", "camp", "forest", "road", "swamp", "desert", "mountain", "snow", "shore", "graveyard", "ruins"];
 for (const k of kinds) {
   clean(buildScene({ location: "Test", party, me: "Ilsa" }, k), `scene ${k}`);
   clean(buildScene({ location: "Test", party: party.slice(0, 1), foes }, k), `scene ${k} with foes`);
   clean(buildScene({ location: "Test", party: [] }, k), `scene ${k} empty party`);
 }
+for (const k of kinds) for (const light of ["day", "dawn", "dusk", "night", "dark"] as const) clean(buildScene({ location: "T", party, foes, light }, k), `scene ${k} at ${light}`);
+assert.ok(buildScene({ location: "T", party }, "forest").darkness === 0, "unrecorded time: daylight");
+assert.ok(buildScene({ location: "T", party, light: "night" }, "forest").darkness > 0.5, "night is dark outdoors");
+const lab = buildScene({ location: "T", party, foes, me: "Ilsa" }, "town");
+assert.ok(lab.tips.some((t) => t.label === "Ilsa (you)" && /Wizard/.test(t.sub ?? "")), "party members have hover labels");
+assert.ok(lab.tips.some((t) => t.label === "Goblin" && /Bloodied/.test(t.sub ?? "")), "foes have hover labels");
+assert.ok(lab.tips.some((t) => t.label === "The well"), "items have hover labels");
 const dark = buildScene({ location: "Crypt", party }, "crypt");
 assert.ok(dark.darkness > 0.5 && dark.lights.length > 0, "underground scenes are dark with light pools");
+
+// place and time come from the maps first
+assert.equal(sceneForTerrain("Throne Room"), "dungeon");
+assert.equal(sceneForTerrain("Harbor"), "shore");
+assert.equal(sceneForTerrain("Graveyard"), "graveyard");
+const ex = { state: { currentHexQ: 3, currentHexR: 4 }, hexes: [{ q: 3, r: 4, terrainType: "Forest", locationName: "Thornwood", hexMeta: { environmentTags: ["moonlit", "overgrown"] } }, { q: 0, r: 0, terrainType: "Tavern" }] };
+let pl = resolvePlace({ location: "The Gilded Flagon Inn", narrative: "At noon you sit down.", exploration: ex });
+assert.deepEqual([pl.kind, pl.name, pl.source, pl.light, pl.timeSource], ["forest", "Thornwood", "campaign map", "night", "campaign map"], "the campaign map beats the story text");
+pl = resolvePlace({ location: "Millbrook", narrative: "The bell tolls at dusk.", worldLocations: [{ name: "Millbrook", locationType: "village" }] });
+assert.deepEqual([pl.kind, pl.source, pl.light, pl.timeSource], ["town", "world map", "dusk", "story"]);
+pl = resolvePlace({ location: "Millbrook", narrative: "You step into the tavern.", worldLocations: [{ name: "Millbrook", locationType: "village" }] });
+assert.equal(pl.kind, "tavern", "inside a town, the story can still put you in its tavern");
+pl = resolvePlace({ location: "Somewhere odd", narrative: "You walk." });
+assert.deepEqual([pl.source, pl.timeSource], ["story", "not recorded"]);
+assert.equal(lightFromText("Under the stars, the camp sleeps."), "night");
+assert.equal(lightFromText("You walk on."), null);
 
 // battle
 const grid = buildGrid({ party: [{ id: "pc", name: "Brannoc", art: "fighter" }, { id: "c1", name: "Wren", art: "cleric" }], foes: [{ id: "foe:Goblin", name: "Goblin", zone: "near" }, { id: "foe:Skeleton", name: "Skeleton", zone: "far" }], theme: "crypt", seed: 7 } as any);
@@ -49,6 +73,9 @@ const b = buildBattle(grid, { meId: "pc", targetId: "foe:Goblin", reachable: new
 clean(b, "battle");
 assert.equal(b.hits.filter((h) => h.id.startsWith("c:")).length, grid.w * grid.h, "every square is clickable");
 assert.equal(b.hits.filter((h) => h.id.startsWith("t:")).length, 2, "each live foe is clickable");
+assert.ok(b.tips.some((t) => t.label === "Brannoc (you)"), "you have a hover label");
+assert.ok(b.tips.some((t) => t.label === "Goblin" && t.forward === "t:foe:Goblin"), "a foe's label is its click target");
+assert.ok(b.texts.some((t) => t.t === "N"), "the battle map has a compass");
 assert.equal(buildBattle(grid, { meId: "pc" }).hits.length, 0, "nothing is clickable when the map is read-only");
 const wilds = buildGrid({ party: [{ id: "pc", name: "Brannoc" }], foes: [{ id: "foe:Wolf", name: "Wolf" }], theme: "wilds", seed: 3 } as any);
 clean(buildBattle(wilds, { meId: "pc", clickable: true }), "battle wilds");
@@ -63,6 +90,11 @@ for (let q = -5; q <= 5; q++) for (let r = -5; r <= 5; r++) {
 const w = buildWander({ hexes, current: { q: 0, r: 0 }, route: ["-1,0", "0,0"], glyphAt: (h) => (h.q === 1 && h.r === 0 ? { glyph: "!", title: "A sign" } : h.q === -2 && h.r === 1 ? { glyph: "⌂", label: "Millbrook" } : null), canMove: true, heroClass: "Wizard" });
 clean(w, "wander");
 assert.equal(w.hits.length, 6, "the six neighbours are the move targets");
+for (const d of ["NE", "E", "SE", "SW", "W", "NW"]) assert.ok(w.texts.some((t) => t.t === d), `neighbour marked ${d}`);
+assert.ok(w.tips.some((t) => t.label === "Millbrook" && t.forward === undefined), "settlement markers have labels");
+const wn = buildWander({ hexes, current: { q: 0, r: 0 }, route: [], glyphAt: () => null, canMove: true, clock: { day: 2, hour: 22, weather: "rain" } });
+clean(wn, "wander at night in the rain");
+assert.ok(wn.darkness > 0.5, "night on the Wander map");
 assert.equal(buildWander({ hexes, current: { q: 0, r: 0 }, route: [], glyphAt: () => null, canMove: false }).hits.length, 0, "no moves while busy");
 
 // delve
@@ -75,6 +107,8 @@ for (const type of ["entrance", "encounter", "trap", "puzzle", "lore", "cache", 
     });
     clean(d, `delve ${type}`);
     assert.equal(d.hits.length, 2, "only true neighbours become doorways");
+    assert.ok(d.texts.some((t) => /^NE HALL/.test(t.t)), "doorways say which way they lead");
+    assert.ok(d.tips.some((t) => t.label === "You"), "you have a hover label");
   }
 }
 
@@ -86,6 +120,8 @@ for (const kind of ["village", "town", "city"] as const) {
     const gate = districts[0];
     const d = buildSettlement({ name: "Testford", kind, flavor, at: { q: gate.q, r: gate.r }, districts, canMove: true, heroClass: "Fighter" });
     clean(d, `settlement ${kind} ${flavor}`);
+    clean(buildSettlement({ name: "Testford", kind, flavor, at: gate, districts, canMove: true, clock: { day: 1, hour: 21, weather: "fog" } }), `settlement ${kind} at night in fog`);
+    assert.equal(d.tips.filter((t) => t.label !== "You").length, districts.length, "every district has a hover label");
     const near = districts.filter((x) => (Math.abs(x.q - gate.q) + Math.abs(x.q + x.r - gate.q - gate.r) + Math.abs(x.r - gate.r)) / 2 === 1).length;
     assert.equal(d.hits.length, near, `${kind}: the neighbouring districts are the walk targets`);
     assert.equal(buildSettlement({ name: "T", kind, flavor, at: gate, districts, canMove: false }).hits.length, 0, "no walking while busy");

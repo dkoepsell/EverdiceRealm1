@@ -13,6 +13,7 @@ import { SettlementMap } from "@/components/wander/SettlementMap";
 import type { CampaignSceneProps } from "./pixel/IsoCampaignScene";
 import type { DelveRoomProps } from "./pixel/IsoDelveRoom";
 import type { DelveRoomNode } from "./pixel/delve";
+import type { WorldClock } from "./pixel/engine";
 
 export { useExpansion } from "./access";
 import { useExpansion } from "./access";
@@ -50,16 +51,16 @@ export function GraphicalBattleMap(props: BattleMapProps) {
 }
 
 /** The Wander map: pixel hexes when on, else the classic parchment map. */
-export function GraphicalWanderMap(props: ComponentProps<typeof WanderHexMap> & { heroClass?: string | null }) {
+export function GraphicalWanderMap(props: ComponentProps<typeof WanderHexMap> & { heroClass?: string | null; clock?: WorldClock | null }) {
   const { on } = useExpansion();
-  const { heroClass: _h, ...classicProps } = props;
+  const { heroClass: _h, clock: _c, ...classicProps } = props;
   return <Overlay on={on} classic={<WanderHexMap {...classicProps} />}><IsoWanderMap {...props} /></Overlay>;
 }
 
 /** A town's districts on a Wander journey: pixel districts when on, else the classic map. */
-export function GraphicalSettlementMap(props: ComponentProps<typeof SettlementMap> & { heroClass?: string | null }) {
+export function GraphicalSettlementMap(props: ComponentProps<typeof SettlementMap> & { heroClass?: string | null; clock?: WorldClock | null }) {
   const { on } = useExpansion();
-  const { heroClass: _h, ...classicProps } = props;
+  const { heroClass: _h, clock: _c, ...classicProps } = props;
   return <Overlay on={on} classic={<SettlementMap {...classicProps} />}><IsoSettlementMap {...props} /></Overlay>;
 }
 

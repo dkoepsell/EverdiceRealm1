@@ -5,7 +5,8 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { buildScene, pickScene, SCENE_LABEL, type SceneFigure } from "./scenes";
+import { buildScene, SCENE_LABEL, type SceneFigure } from "./scenes";
+import { LIGHT_LABEL, resolvePlace, type ExplorationData, type WorldLocationLite } from "./place";
 import { PixelSvg } from "./PixelSvg";
 import { PixelButton, PixelFrame } from "./PixelFrame";
 
@@ -16,6 +17,8 @@ export interface CampaignSceneProps {
   party: SceneFigure[];
   foes?: SceneFigure[];
   me?: string | null;
+  /** Where the campaign map and world map are read from. */
+  campaignId?: number | null;
   /** In a fight, the foes are read from the same combat options the combat panel loads. */
   combat?: { campaignId: number; characterId?: number | null } | null;
 }
@@ -42,18 +45,31 @@ export default function IsoCampaignScene(p: CampaignSceneProps) {
     out: GONE.includes(String(e.status)) || (e.currentHp ?? 1) <= 0,
   })) : []);
   const head = (p.narrative ?? "").slice(0, 600);
-  const kind = useMemo(() => pickScene(p.location, head, p.sceneType), [p.location, head, p.sceneType]);
+  // The same data the campaign view already loads: its map, and the world's locations.
+  const { data: exploration } = useQuery<ExplorationData>({ queryKey: [`/api/campaigns/${p.campaignId}/exploration`], enabled: !!p.campaignId, staleTime: 30_000 });
+  const { data: worldLocations } = useQuery<WorldLocationLite[]>({ queryKey: ["/api/world/locations"], staleTime: 5 * 60_000 });
+  const place = useMemo(
+    () => resolvePlace({ location: p.location, narrative: p.narrative, sceneType: p.sceneType, exploration, worldLocations }),
+    [p.location, p.narrative, p.sceneType, exploration, worldLocations],
+  );
+  const kind = place.kind;
+  const light = place.timeSource === "not recorded" ? null : place.light;
   const partyKey = p.party.map((m) => `${m.name}:${m.cls}:${m.hpPct?.toFixed(2)}:${m.out ? 1 : 0}`).join("|");
   const foeKey = foes.map((m) => `${m.name}:${m.hpPct?.toFixed(2)}:${m.out ? 1 : 0}`).join("|");
   const drawing = useMemo(
-    () => buildScene({ location: p.location, narrative: head, sceneType: p.sceneType, party: p.party, foes, me: p.me }, kind),
+    () => buildScene({ location: place.name || p.location, narrative: head, sceneType: p.sceneType, party: p.party, foes, me: p.me, light }, kind),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kind, p.location, partyKey, foeKey, p.me],
+    [kind, light, place.name, p.location, partyKey, foeKey, p.me],
   );
   return (
     <div className="mb-4" data-testid="campaign-scene-pixel">
       <PixelFrame
-        title={p.location || SCENE_LABEL[kind]}
+        title={<span title={`Place: from the ${place.source}. Time: ${place.timeSource === "not recorded" ? "the campaign doesn't record it" : `from the ${place.timeSource}`}.`}>
+          {place.name || SCENE_LABEL[kind]}
+          <span className="ml-2 text-[#c0cbdc]">
+            {place.terrain ? `${place.terrain} · ` : ""}{place.timeSource === "not recorded" ? "time not recorded" : LIGHT_LABEL[place.light]}
+          </span>
+        </span>}
         right={<PixelButton onClick={() => setFolded((f) => !f)}>{folded ? "SHOW" : "HIDE"}</PixelButton>}
       >
         {!folded && <PixelSvg d={drawing} />}

@@ -4138,6 +4138,7 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                         out: (p.character.hitPoints ?? 1) <= 0,
                       }))}
                       me={activeCharacter?.name}
+                      campaignId={campaign.id}
                       combat={parsedStoryState?.inCombat ? { campaignId: campaign.id, characterId: activeCharacter?.id } : null}
                     />
 

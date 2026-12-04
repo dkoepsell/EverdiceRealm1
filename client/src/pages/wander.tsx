@@ -943,6 +943,7 @@ export default function WanderPage() {
                         <GraphicalSettlementMap
                           view={settlement}
                           heroClass={selectedCharacter?.class}
+                          clock={travel ? { day: travel.day, hour: travel.hour, weather: travel.weather } : null}
                           canMove={!settlementMoveMutation.isPending && !currentOutcome && !inFight}
                           onMove={(q, r) => settlementMoveMutation.mutate({ runId: activeRun.id, toQ: q, toR: r })}
                         >
@@ -971,6 +972,7 @@ export default function WanderPage() {
                       pace={travel ? pace : "normal"}
                       exhaustion={travel?.exhaustion ?? 0}
                       heroClass={selectedCharacter?.class}
+                      clock={travel ? { day: travel.day, hour: travel.hour, weather: travel.weather } : null}
                     >
                       {isMoving && (
                           <div className="absolute inset-0 flex items-center justify-center bg-black/30">

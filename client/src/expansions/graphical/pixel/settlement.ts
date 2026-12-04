@@ -4,7 +4,7 @@
  * map. The party stands in the district it's in; the districts next to it are
  * the click targets for a walk, exactly as on the classic map.
  */
-import { Canvas, P, heroLook, hash, rng, shade, type Drawing, type Pt } from "./engine";
+import { Canvas, P, axialDir, clockLight, weatherLayer, type WorldClock, heroLook, hash, rng, shade, type Drawing, type Pt } from "./engine";
 
 export interface SDistrict { q: number; r: number; kind: string; name: string }
 export interface SettlementInput {
@@ -15,7 +15,11 @@ export interface SettlementInput {
   districts: SDistrict[];
   canMove: boolean;
   heroClass?: string | null;
+  /** Wander's travel clock and weather, when the run keeps one. */
+  clock?: WorldClock | null;
   seed?: string;
+  /** What a district offers, for its hover label. */
+  hint?: (kind: string) => string | undefined;
 }
 
 const S = 52;
@@ -40,7 +44,9 @@ export function buildSettlement(inp: SettlementInput): Drawing {
   const W = Math.round(maxX - minX), H = Math.round(maxY - minY);
   const at = (q: number, r: number) => { const f = flat(q, r); return { x: f.x - minX, y: f.y - minY }; };
   const c = new Canvas(0, 0);
-  const sky = inp.flavor === "desert" ? "#f0d890" : inp.flavor === "swamp" ? "#9db8a0" : P.sky;
+  const light = inp.clock ? clockLight(inp.clock.hour) : "day";
+  const sky = light === "night" ? "#1b2040" : light === "dusk" ? "#b8587a" : light === "dawn" ? "#f2a65a"
+    : inp.flavor === "desert" ? "#f0d890" : inp.flavor === "swamp" ? "#9db8a0" : P.sky;
   c.rect(0, 0, W, H, sky, { stroke: "none", sw: 0 });
   const hill = inp.flavor === "desert" ? "#d0a860" : inp.flavor === "mountain" ? "#6f6a78" : P.hill;
   c.poly([[0, 90], [W * 0.25, 60], [W * 0.5, 84], [W * 0.75, 50], [W, 80], [W, H], [0, H]], hill, { stroke: "none", sw: 0 });
@@ -86,12 +92,15 @@ export function buildSettlement(inp: SettlementInput): Drawing {
   if (cur) {
     const { x, y } = at(cur.q, cur.r);
     const fc = new Canvas(x - 34, y - Z + 18);
-    fc.figure(0, 0, heroLook(inp.heroClass), { s: 1.2, ring: "#ffffff" });
+    fc.figure(0, 0, heroLook(inp.heroClass), { s: 1.2, ring: "#ffffff", tip: { label: "You", sub: `In ${cur.name}` } });
     c.shapes.push(...fc.shapes);
+    c.tips.push(...fc.tips);
   }
-  // Names, on top.
+  // Names, on top, and a hover label over each district's buildings.
   for (const d of sorted) {
     const { x, y } = at(d.q, d.r);
+    const near = inp.canMove && hexDist(d.q, d.r, inp.at.q, inp.at.r) === 1;
+    c.tipBox(x + (d.q === inp.at.q && d.r === inp.at.r ? 14 : 0), y - Z - 50, y - Z + 10, 30, d.name, inp.hint?.(d.kind), near ? `d:${d.q},${d.r}` : undefined);
     c.text(x, y - Z + 30, d.name.toUpperCase().slice(0, 18), d.q === inp.at.q && d.r === inp.at.r ? P.gold : "#ffffff", 7);
   }
   if (inp.canMove) {
@@ -99,10 +108,18 @@ export function buildSettlement(inp: SettlementInput): Drawing {
       if (hexDist(d.q, d.r, inp.at.q, inp.at.r) !== 1) continue;
       const { x, y } = at(d.q, d.r);
       c.poly(verts(x, y, Z), "none", { stroke: P.gold, sw: 3, op: 0.9 });
+      const dir = axialDir(d.q - inp.at.q, d.r - inp.at.r);
+      if (dir) c.text(x, y - Z + 44, dir, P.gold, 9);
       c.hits.push({ id: `d:${d.q},${d.r}`, points: verts(x, y, Z) });
     }
   }
-  return c.drawing(W, H, sky, `Pixel map of ${inp.name}, a ${inp.kind}, with ${inp.districts.length} districts. You're in ${cur?.name ?? "town"}.`);
+  if (inp.clock) weatherLayer(c, W, H, inp.clock.weather, inp.districts.length);
+  if (light !== "day") {
+    // Lamps in the windows, and the party's own light.
+    for (const d of inp.districts) { const { x, y } = at(d.q, d.r); c.light(x, y - Z - 12, 60, 36, 0.5); }
+  }
+  c.compass(W - 56, 56, [0, -1], [1, 0], 20);
+  return c.drawing(W, H, sky, `Pixel map of ${inp.name}, a ${inp.kind}, with ${inp.districts.length} districts. You're in ${cur?.name ?? "town"}.`, light === "night" ? 0.55 : light === "day" ? 0 : 0.22, light === "night" ? "#05060f" : "#3a1a30");
 }
 
 /** The buildings of one district, drawn around the top-centre (x, y) of its hex. */

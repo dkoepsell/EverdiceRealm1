@@ -6,6 +6,7 @@
  */
 import type { Cell, TacticalGrid } from "@shared/rules/grid";
 import { Canvas, P, foeLook, heroLook, shade, type Drawing } from "./engine";
+import { SQUARE_FT } from "@shared/rules/grid";
 
 export interface BattleOverlay {
   meId: string;
@@ -63,13 +64,13 @@ export function buildBattle(g: TacticalGrid, o: BattleOverlay): Drawing {
     const t = g.terrain[y]?.[x];
     if (t === "#") {
       const stone = crypt ? P.dstone : P.stone2;
-      items.push({ k: x + y, order: 0, f: () => c.box(x, y, 1, 1, 1.1, shade(stone, crypt ? -0.3 : 0.15), stone, shade(stone, -0.25), { stroke: P.line, sw: 1 }) });
+      items.push({ k: x + y, order: 0, f: () => { c.box(x, y, 1, 1, 1.1, shade(stone, crypt ? -0.3 : 0.15), stone, shade(stone, -0.25), { stroke: P.line, sw: 1 }); c.tipAt(x + 0.5, y + 0.5, 44, 20, "Wall", "Blocks movement and line of sight", `c:${x},${y}`); } });
     } else if (t === "o") {
-      items.push({ k: x + y + 0.5, order: 0, f: () => c.box(x + 0.25, y + 0.25, 0.5, 0.5, 2, P.stone, P.stone, shade(P.stone, -0.25)) });
+      items.push({ k: x + y + 0.5, order: 0, f: () => { c.box(x + 0.25, y + 0.25, 0.5, 0.5, 2, P.stone, P.stone, shade(P.stone, -0.25)); c.tipAt(x + 0.5, y + 0.5, 70, 12, "Pillar", "Half cover (+2 AC) from shots that pass it", `c:${x},${y}`); } });
     } else if (t === "T") {
-      items.push({ k: x + y + 0.5, order: 0, f: () => c.tree(x + 0.5, y + 0.5, 0.75) });
+      items.push({ k: x + y + 0.5, order: 0, f: () => { c.tree(x + 0.5, y + 0.5, 0.75); c.tipAt(x + 0.5, y + 0.5, 64, 20, "Tree", "Half cover (+2 AC) from shots that pass it", `c:${x},${y}`); } });
     } else if (t === "~") {
-      items.push({ k: x + y + 0.4, order: 0, f: () => c.rock(x + 0.5, y + 0.5, 0.4) });
+      items.push({ k: x + y + 0.4, order: 0, f: () => { c.rock(x + 0.5, y + 0.5, 0.4); c.tipAt(x + 0.5, y + 0.5, 12, 14, "Rough ground", `Difficult terrain: ${SQUARE_FT * 2} ft of movement per square`, `c:${x},${y}`); } });
     }
   }
   if (crypt) {
@@ -82,12 +83,19 @@ export function buildBattle(g: TacticalGrid, o: BattleOverlay): Drawing {
     const look = tk.side === "party" ? heroLook(tk.art || tk.name) : foeLook(tk.name, tk.art);
     items.push({ k: tk.x + tk.y + 1, order: tk.out ? 0 : 1, f: () => {
       const ring = tk.id === o.meId ? "#ffffff" : tk.id === o.targetId ? P.gold : undefined;
-      c.figure(tk.x + 0.5, tk.y + 0.5, look, { s: 1, ring, faded: tk.out });
+      const you = tk.id === o.meId;
+      const sub = tk.out ? "Out of the fight"
+        : `${tk.side === "foe" ? "Foe" : you ? "Your turn" : "Ally"} · speed ${tk.speed} ft · reach ${tk.reachFt} ft${tk.id === o.targetId ? " · your target" : ""}`;
+      // A foe's label is its click target (to target it), as on the classic map; allies aren't clickable.
+      c.figure(tk.x + 0.5, tk.y + 0.5, look, { s: 1, ring, faded: tk.out, tip: { label: `${tk.name}${you ? " (you)" : ""}`, sub, forward: tk.side === "foe" && !tk.out ? `t:${tk.id}` : undefined } });
       // In the crypt each of the party carries a little light.
       if (crypt && tk.side === "party" && !tk.out) { const [lx, ly] = I(tk.x + 0.5, tk.y + 0.5); c.light(lx, ly, 150, 80, 0.4); }
     } });
   }
   items.sort((a, b) => a.k - b.k || a.order - b.order).forEach((it) => it.f());
+
+  // Which way is north: up the grid on the classic map, so up and to the right here.
+  { const o0 = I(0, 0), n0 = I(0, -1), e0 = I(1, 0); c.compass(62, size.h - 62, [n0[0] - o0[0], n0[1] - o0[1]], [e0[0] - o0[0], e0[1] - o0[1]], 22); }
 
   // Name tags for you and your target, above everything.
   for (const tk of g.tokens) {

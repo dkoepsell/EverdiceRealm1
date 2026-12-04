@@ -5,6 +5,7 @@
  */
 import { useMemo } from "react";
 import { buildDelveRoom, type DelveRoomNode } from "./delve";
+import { DIR_WORD, axialDir } from "./engine";
 import { PixelSvg } from "./PixelSvg";
 import { PixelFrame } from "./PixelFrame";
 
@@ -34,7 +35,12 @@ export default function IsoDelveRoom<N extends DelveRoomNode & { adjacentNodes: 
   return (
     <div data-testid="delve-room-pixel">
       <PixelFrame title={p.node.name} right={<span className="text-[#c0cbdc]">{p.onGo && exits.length ? "Click a doorway to go on" : ""}</span>}>
-        <PixelSvg d={drawing} onHit={p.onGo ? onHit : undefined} hitLabel={(id) => `Go to ${exits.find((e) => e.nodeId === id.slice(2))?.name ?? "the next room"}`} />
+        <PixelSvg d={drawing} onHit={p.onGo ? onHit : undefined} hitLabel={(id) => {
+          const e = exits.find((x) => x.nodeId === id.slice(2));
+          if (!e) return "Go on";
+          const dir = axialDir(e.q - p.node.q, e.r - p.node.r);
+          return `Go ${dir ? `${DIR_WORD[dir]} ` : ""}to ${e.name}${p.cleared.includes(e.nodeId) ? " (cleared)" : ""}`;
+        }} />
       </PixelFrame>
     </div>
   );
