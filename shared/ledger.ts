@@ -58,6 +58,29 @@ export interface ItemOfNote {
   note: string;
 }
 
+/** Something the party found out (living-world spec: the mystery moves). */
+export interface Clue {
+  id: string;
+  text: string;
+  turn: number;
+  /** The open question it bears on, when there is one. */
+  questionId: string | null;
+}
+export type QuestionStatus = "open" | "answered";
+/** Something the party is trying to find out. */
+export interface Question {
+  id: string;
+  text: string;
+  openedTurn: number;
+  status: QuestionStatus;
+  answer: string | null;
+  answeredTurn: number | null;
+}
+/** What the villain or the world did while the party was busy elsewhere. */
+export interface NewsItem {
+  turn: number;
+  text: string;
+}
 export interface Ledger {
   turn: number;
   cast: CastMember[];
@@ -65,9 +88,17 @@ export interface Ledger {
   deeds: Deed[];
   places: Place[];
   itemsOfNote: ItemOfNote[];
+  clues: Clue[];
+  questions: Question[];
+  news: NewsItem[];
 }
 
-export const EMPTY_LEDGER: Ledger = { turn: 0, cast: [], threads: [], deeds: [], places: [], itemsOfNote: [] };
+export const EMPTY_LEDGER: Ledger = { turn: 0, cast: [], threads: [], deeds: [], places: [], itemsOfNote: [], clues: [], questions: [], news: [] };
+
+/** Clues found for a question. */
+export function cluesFor(ledger: Pick<Ledger, "clues">, questionId: string): Clue[] {
+  return ledger.clues.filter((c) => c.questionId === questionId);
+}
 
 /** 5e attitudes (hostile / indifferent / friendly) with a little nuance either side. */
 export function attitudeLabel(attitude: number): string {
@@ -104,5 +135,8 @@ export function parseLedger(raw: unknown): Ledger {
     deeds: Array.isArray(r.deeds) ? r.deeds : [],
     places: Array.isArray(r.places) ? r.places : [],
     itemsOfNote: Array.isArray(r.itemsOfNote) ? r.itemsOfNote : [],
+    clues: Array.isArray(r.clues) ? r.clues : [],
+    questions: Array.isArray(r.questions) ? r.questions : [],
+    news: Array.isArray(r.news) ? r.news : [],
   };
 }

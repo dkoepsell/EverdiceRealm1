@@ -6,10 +6,10 @@
  * least salient entries.
  */
 import {
-  type CastMember, type DeedTag, DEED_TAGS, type Ledger, type Thread, parseLedger,
+  type CastMember, type Clue, type DeedTag, DEED_TAGS, type Ledger, type Question, type Thread, parseLedger,
 } from "@shared/ledger";
 
-export const CAPS = { cast: 30, threads: 12, deeds: 40, places: 30, items: 15 } as const;
+export const CAPS = { cast: 30, threads: 12, deeds: 40, places: 30, items: 15, clues: 40, questions: 10, news: 12 } as const;
 
 const TITLE_WORDS = new Set(["the", "a", "an", "old", "young", "captain", "brother", "sister", "lady", "lord", "sir", "dame", "master", "mistress", "mother", "father", "elder", "mayor", "king", "queen", "prince", "princess", "doctor", "dr"]);
 
@@ -54,7 +54,7 @@ export interface MergeResult {
   introduced: string[];
 }
 
-export function mergeLedgerUpdates(raw: unknown, updates: any, ctx: { location?: string | null }): MergeResult {
+export function mergeLedgerUpdates(raw: unknown, updates: any, ctx: { location?: string | null; news?: string[] }): MergeResult {
   const ledger = parseLedger(raw);
   const turn = ledger.turn + 1;
   const location = ctx.location ? str(ctx.location, 80) : null;
@@ -140,9 +140,44 @@ export function mergeLedgerUpdates(raw: unknown, updates: any, ctx: { location?:
     if (!items.some((i) => i.name.toLowerCase() === name.toLowerCase())) items.push({ name, note: str(u.itemOfNote.note) });
   }
 
+  // The mystery (living-world spec): questions the party is chasing, the clues they find, the answers they reach.
+  const questions: Question[] = ledger.questions.map((q) => ({ ...q }));
+  const clues: Clue[] = [...ledger.clues];
+  const findQuestion = (ref: unknown): Question | undefined => {
+    const r = str(ref, 160).toLowerCase();
+    if (!r) return undefined;
+    const pool = questions.filter((q) => q.status === "open");
+    return pool.find((q) => q.id === r) ?? pool.find((q) => q.text.toLowerCase() === r) ?? pool.find((q) => sameQuestion(q.text, r)) ?? pool.find((q) => overlaps(q.text, r));
+  };
+  for (const text of Array.isArray(u.questionsOpened) ? u.questionsOpened.slice(0, 2) : []) {
+    const t = str(text, 140);
+    if (!t || questions.some((q) => q.text.toLowerCase() === t.toLowerCase() || (q.status === "open" && sameQuestion(q.text, t)))) continue;
+    questions.push({ id: `q${turn}_${questions.length}`, text: t, openedTurn: turn, status: "open", answer: null, answeredTurn: null });
+  }
+  for (const c of Array.isArray(u.clues) ? u.clues.slice(0, 3) : []) {
+    const text = str(typeof c === "string" ? c : c?.text, 200);
+    // A clue the party already has isn't news: skip near-duplicates.
+    if (!text || clues.some((k) => k.text.toLowerCase() === text.toLowerCase() || sameQuestion(k.text, text))) continue;
+    const q = findQuestion(typeof c === "object" ? c?.about ?? c?.question : null);
+    clues.push({ id: `c${turn}_${clues.length}`, text, turn, questionId: q?.id ?? null });
+  }
+  for (const a of Array.isArray(u.questionsAnswered) ? u.questionsAnswered.slice(0, 2) : []) {
+    const q = findQuestion(a?.question ?? a?.id);
+    const answer = str(a?.answer, 200);
+    if (q && answer) {
+      q.status = "answered";
+      q.answer = answer;
+      q.answeredTurn = turn;
+    }
+  }
+  const news = [...ledger.news, ...(ctx.news ?? []).map((t) => ({ turn, text: str(t, 220) })).filter((n) => n.text)].slice(-CAPS.news);
+
   return {
     ledger: {
       turn,
+      clues: clues.slice(-CAPS.clues),
+      questions: capQuestions(questions),
+      news,
       cast: capCast(cast, turn),
       threads: capThreads(threads),
       deeds: deeds.slice(-CAPS.deeds),
@@ -152,6 +187,23 @@ export function mergeLedgerUpdates(raw: unknown, updates: any, ctx: { location?:
     returning,
     introduced,
   };
+}
+
+/** Two lines say the same thing when most of the longer words of the shorter one appear in the other. */
+export function sameQuestion(a: string, b: string): boolean {
+  const wa = Array.from(wordsOf(a));
+  const wb = Array.from(wordsOf(b));
+  const [small, big] = wa.length <= wb.length ? [wa, new Set(wb)] : [wb, new Set(wa)];
+  if (small.length < 3) return false;
+  return small.filter((w) => big.has(w)).length / small.length >= 0.75;
+}
+
+function capQuestions(questions: Question[]): Question[] {
+  if (questions.length <= CAPS.questions) return questions;
+  // Keep every open question that fits, then the newest answered ones.
+  const open = questions.filter((q) => q.status === "open").slice(-CAPS.questions);
+  const answered = questions.filter((q) => q.status === "answered").slice(-(CAPS.questions - open.length) || questions.length);
+  return [...(open.length >= CAPS.questions ? [] : answered), ...open];
 }
 
 function castSalience(c: CastMember, turn: number): number {
@@ -185,5 +237,5 @@ export function seedLedgerFromCampaign(npcAttitudes: unknown): Ledger {
       promisesMade: [], timesMet: 0,
     });
   }
-  return { turn: 0, cast, threads: [], deeds: [], places: [], itemsOfNote: [] };
+  return { turn: 0, cast, threads: [], deeds: [], places: [], itemsOfNote: [], clues: [], questions: [], news: [] };
 }

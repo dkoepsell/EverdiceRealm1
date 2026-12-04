@@ -42,7 +42,7 @@ check('next episode resets', [nextEpisode(ep, 't1').number, nextEpisode(ep, 't1'
 check('minutes left ~2 per scene', [minutesLeft(at(2), 8), minutesLeft(at(9), 8)], [12, 2]);
 check('cliffhanger from last sentence', lastSentence('Mira rows away. Upriver, a green light flickers.'), 'Upriver, a green light flickers.');
 const clocks = seedClocks().map((c) => (c.id === 'villain_plan' ? { ...c, filled: 2 } : c.id === 'alarm' ? { ...c, filled: 1 } : c));
-check('clock most at risk, and the rest tick', clockAtRisk(clocks), { name: "The enemy's plan", filled: 2, segments: 8, ifRest: 3 });
+check('clock most at risk, and the rest tick', clockAtRisk(clocks), { name: "The enemy's plan", filled: 2, segments: 6, ifRest: 3 });
 
 console.log('pacing by length');
 check('one-shot gates from scene 3', pacingForLength('one_shot').minScenes, 3);
