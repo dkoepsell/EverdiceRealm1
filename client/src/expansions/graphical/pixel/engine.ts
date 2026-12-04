@@ -13,6 +13,11 @@ export interface Txt { x: number; y: number; t: string; fill: string; size: numb
 export interface Light { x: number; y: number; rx: number; ry: number; gx: number; gy: number }
 /** A clickable region (a tile, a hex, a figure), in screen pixels. */
 export interface Hit { id: string; points: [number, number][] }
+/**
+ * A hover label over a figure or an item. `forward` names the click target
+ * underneath (a square, a hex), so a label never swallows a click.
+ */
+export interface Tip { points: [number, number][]; label: string; sub?: string; forward?: string }
 
 export interface Drawing {
   w: number;
@@ -25,6 +30,7 @@ export interface Drawing {
   darkness: number;
   darkColor: string;
   hits: Hit[];
+  tips: Tip[];
   alt: string;
 }
 
@@ -67,6 +73,7 @@ export class Canvas {
   texts: Txt[] = [];
   lights: Light[] = [];
   hits: Hit[] = [];
+  tips: Tip[] = [];
   /** Tile size: TW wide, TH deep, TZ per unit of height. */
   constructor(public ox = 480, public oy = 120, public TW = 40, public TH = 20, public TZ = 40) {}
 
@@ -196,15 +203,90 @@ export class Canvas {
     const before = this.shapes.length;
     const top = drawLook(this, bx, by, s, look, !!o.seated);
     if (op < 1) for (let i = before; i < this.shapes.length; i++) this.shapes[i].op *= op;
+    if (o.tip) this.tipBox(bx, top[1] - 4, by + 4, 14 * s * (look.body === "brute" ? 1.5 : look.body === "beast" ? 1.4 : 1), o.tip.label, o.tip.sub, o.tip.forward);
     return top;
   }
 
+  /** A hover label over the box from `top` to `bottom`, `half` wide each side of cx. */
+  tipBox(cx: number, top: number, bottom: number, half: number, label: string, sub?: string, forward?: string) {
+    this.tips.push({ points: [[cx - half, top], [cx + half, top], [cx + half, bottom], [cx - half, bottom]], label, sub, forward });
+  }
+  /** A hover label over a spot on the ground at grid (x, y), reaching `h` px up. */
+  tipAt(x: number, y: number, h: number, half: number, label: string, sub?: string, forward?: string) {
+    const [cx, cy] = this.I(x, y);
+    this.tipBox(cx, cy - h, cy + 8, half, label, sub, forward);
+  }
+
+  /**
+   * A pixel compass rose. `north` and `east` are screen directions (they need
+   * not be square: on an isometric grid north points up and to the right).
+   */
+  compass(cx: number, cy: number, north: Pt, east: Pt, r = 26) {
+    const n = norm(north), e = norm(east);
+    const pt = (v: Pt, k: number): Pt => [cx + v[0] * k, cy + v[1] * k];
+    this.circ(cx, cy, r + 8, r + 8, "#222034", { stroke: "#ffffff", sw: 2, op: 0.85 });
+    const side = (v: Pt, w: Pt, fill: string) => this.poly([pt(v, r), pt(w, 5), [cx, cy], pt(w, -5)], fill, { sw: 1 });
+    side(n, e, P.foe); side([-n[0], -n[1]], e, "#c0cbdc"); side(e, n, "#c0cbdc"); side([-e[0], -e[1]], n, "#c0cbdc");
+    const lab = (v: Pt, t: string, fill: string) => { const [x, y] = pt(v, r + 18); this.text(x, y + 4, t, fill, 10); };
+    lab(n, "N", P.gold); lab(e, "E", "#ffffff"); lab([-n[0], -n[1]], "S", "#ffffff"); lab([-e[0], -e[1]], "W", "#ffffff");
+  }
+
   drawing(w: number, h: number, bg: string, alt: string, dark = 0, darkColor = "#05040a"): Drawing {
-    return { w, h, bg, shapes: this.shapes, texts: this.texts, lights: this.lights, darkness: dark, darkColor, hits: this.hits, alt };
+    return { w, h, bg, shapes: this.shapes, texts: this.texts, lights: this.lights, darkness: dark, darkColor, hits: this.hits, tips: this.tips, alt };
   }
 }
 
-export interface FigOpts { z?: number; s?: number; ring?: string; seated?: boolean; faded?: boolean }
+export interface FigOpts { z?: number; s?: number; ring?: string; seated?: boolean; faded?: boolean; tip?: { label: string; sub?: string; forward?: string } }
+
+function norm(v: Pt): Pt { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; }
+
+/** Compass words for a screen-independent direction, for labels: "northeast" etc. */
+export const DIR_WORD: Record<string, string> = { N: "north", NE: "northeast", E: "east", SE: "southeast", S: "south", SW: "southwest", W: "west", NW: "northwest" };
+
+/** Pointy-top axial neighbour (dq, dr) to a compass point, as the classic hex maps draw them (north up). */
+export function axialDir(dq: number, dr: number): string | null {
+  return ({ "1,-1": "NE", "1,0": "E", "0,1": "SE", "-1,1": "SW", "-1,0": "W", "0,-1": "NW" } as Record<string, string>)[`${dq},${dr}`] ?? null;
+}
+
+/** What Wander's travel clock says (shared/wander/travel.ts TravelState). */
+export interface WorldClock { day: number; hour: number; weather: "clear" | "overcast" | "rain" | "fog" | "storm" }
+
+export function clockLight(hour: number): "day" | "dawn" | "dusk" | "night" {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= 20 || h < 5) return "night";
+  if (h < 7) return "dawn";
+  if (h >= 18) return "dusk";
+  return "day";
+}
+
+export function clockText(c: WorldClock): string {
+  const h = ((Math.floor(c.hour) % 24) + 24) % 24;
+  const m = Math.round((c.hour - Math.floor(c.hour)) * 60) % 60;
+  const w = { clear: "Clear", overcast: "Overcast", rain: "Rain", fog: "Fog", storm: "Storm" }[c.weather] ?? c.weather;
+  return `Day ${c.day} · ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")} · ${w}`;
+}
+
+/** Rain, fog, storm or cloud over the whole picture. */
+export function weatherLayer(c: Canvas, w: number, h: number, weather: WorldClock["weather"], seed = 7) {
+  const r = rng(seed);
+  if (weather === "overcast" || weather === "rain" || weather === "storm") c.rect(0, 0, w, h, "#5a6070", { stroke: "none", sw: 0, op: weather === "storm" ? 0.3 : 0.16 });
+  if (weather === "rain" || weather === "storm") {
+    const n = Math.round((w * h) / (weather === "storm" ? 2600 : 4200));
+    for (let i = 0; i < n; i++) { const x = r() * w, y = r() * h; c.line([[x, y], [x - 6, y + 18]], "#cbdbfc", 2, 0.55); }
+  }
+  if (weather === "storm") { const x = w * (0.2 + r() * 0.6); c.line([[x, 0], [x - 20, 60], [x + 6, 70], [x - 18, 140]], "#fbf236", 3, 0.9); }
+  if (weather === "fog") for (let i = 0; i < 6; i++) c.rect(0, h * (0.15 + i * 0.14), w, h * 0.08, "#e8eef2", { stroke: "none", sw: 0, op: 0.22 });
+}
+
+/** HP as a word, the way a table describes a foe without giving the number. */
+export function hpWord(pct: number | null | undefined): string | undefined {
+  if (pct == null) return undefined;
+  if (pct <= 0) return "Down";
+  if (pct <= 0.25) return "Badly hurt";
+  if (pct <= 0.5) return "Bloodied";
+  if (pct < 1) return "Wounded";
+  return "Unhurt";
+}
 
 export type Body = "person" | "goblin" | "skeleton" | "beast" | "brute";
 export type Gear = "sword" | "staff" | "dagger" | "mace" | "bow" | "lute" | "club" | "torch" | "none";

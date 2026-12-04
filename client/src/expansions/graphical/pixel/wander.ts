@@ -4,11 +4,13 @@
  * map; the party stands on the hex it's on, and the six neighbours are the
  * click targets for a move, exactly as on the classic map.
  */
-import { Canvas, P, heroLook, rng, shade, hash, type Drawing, type Pt } from "./engine";
+import { Canvas, P, axialDir, clockLight, weatherLayer, type WorldClock, heroLook, rng, shade, hash, type Drawing, type Pt } from "./engine";
 
 export type WTerrain = "plains" | "forest" | "mountain" | "swamp" | "desert" | "ocean";
 export interface WHex { q: number; r: number; explored: boolean; isCurrent: boolean; isAdjacent: boolean; terrain: WTerrain }
 export interface WGlyph { glyph: string; title?: string; label?: string }
+
+export const TERRAIN_WORD: Record<WTerrain, string> = { plains: "Plains", forest: "Forest", mountain: "Mountains", swamp: "Swamp", desert: "Desert", ocean: "Coast & sea" };
 
 export interface WanderInput {
   hexes: WHex[];
@@ -19,6 +21,8 @@ export interface WanderInput {
   sight?: number;
   view?: number;
   heroClass?: string | null;
+  /** Wander's travel clock and weather, when the run keeps one. */
+  clock?: WorldClock | null;
 }
 
 const S = 34;
@@ -91,14 +95,17 @@ export function buildWander(inp: WanderInput): Drawing {
       c.rect(x + (r() - 0.5) * 24, cy + (r() - 0.5) * 8, 4, 4, P.gold, { stroke: "none", sw: 0 });
     }
     const g = inp.glyphAt(h);
+    const fwd = inp.canMove && h.isAdjacent && !h.isCurrent ? `h:${h.q},${h.r}` : undefined;
     if (g && !h.isCurrent) {
       if (g.label) {
         miniTown(c, x, cy);
         c.text(x, cy + 26, g.label.toUpperCase().slice(0, 16), "#ffffff", 8);
+        c.tipBox(x, cy - 24, cy + 12, 26, g.label, g.title ?? TERRAIN_WORD[h.terrain], fwd);
       } else {
         c.line([[x + 12, cy + 4], [x + 12, cy - 26]], P.trunk, 3);
         c.rect(x + 12, cy - 30, 18, 14, "#f4ebd6", { sw: 2 });
         c.text(x + 21, cy - 19, g.glyph, P.line, 10);
+        c.tipBox(x + 21, cy - 32, cy + 4, 14, g.title ?? "Something here", TERRAIN_WORD[h.terrain], fwd);
       }
     }
   }
@@ -123,8 +130,9 @@ export function buildWander(inp: WanderInput): Drawing {
     const { x, y } = at(cur.q, cur.r);
     const z = RISE[cur.terrain];
     const figC = new Canvas(x, y - z);
-    figC.figure(0, 0, heroLook(inp.heroClass), { s: 1.1 });
+    figC.figure(0, 0, heroLook(inp.heroClass), { s: 1.1, tip: { label: "You", sub: [inp.heroClass, TERRAIN_WORD[cur.terrain]].filter(Boolean).join(" · ") } });
     c.shapes.push(...figC.shapes);
+    c.tips.push(...figC.tips);
   }
 
   if (inp.canMove) {
@@ -133,10 +141,16 @@ export function buildWander(inp: WanderInput): Drawing {
       const { x, y } = at(h.q, h.r);
       const z = RISE[h.terrain];
       c.poly(verts(x, y, z), "none", { stroke: P.gold, sw: 2, op: 0.9 });
+      const dir = axialDir(h.q - cq, h.r - cr);
+      if (dir) c.text(x, y - z + 4, dir, P.gold, 9);
       c.hits.push({ id: `h:${h.q},${h.r}`, points: verts(x, y, z) });
     }
   }
-  return c.drawing(W, H, "#141a2a", `Pixel map of the wilds around the party. Standing on ${cur?.terrain ?? "unknown"} country.`);
+  const light = inp.clock ? clockLight(inp.clock.hour) : "day";
+  if (inp.clock) weatherLayer(c, W, H, inp.clock.weather, cq * 31 + cr);
+  if (cur && light !== "day") { const { x, y } = at(cur.q, cur.r); c.light(x, y - 20, light === "night" ? 170 : 300, light === "night" ? 110 : 190, 0.4); }
+  c.compass(W - 56, 56, [0, -1], [1, 0], 20);
+  return c.drawing(W, H, "#141a2a", `Pixel map of the wilds around the party. Standing on ${cur?.terrain ?? "unknown"} country.`, light === "night" ? 0.62 : light === "day" ? 0 : 0.25, light === "night" ? "#05060f" : "#3a1a30");
 }
 
 function drawMiniTree(c: Canvas, x: number, y: number, pine: boolean) {
