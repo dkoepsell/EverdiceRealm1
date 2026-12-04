@@ -8,6 +8,8 @@ import { buildScene, pickScene, type SceneKind } from "../client/src/expansions/
 import { buildBattle } from "../client/src/expansions/graphical/pixel/battle";
 import { buildWander, type WHex } from "../client/src/expansions/graphical/pixel/wander";
 import { buildDelveRoom } from "../client/src/expansions/graphical/pixel/delve";
+import { buildSettlement } from "../client/src/expansions/graphical/pixel/settlement";
+import { settlementLayout, type DistrictKind } from "../shared/wander/sites";
 import { expansionAccess, mergeExpansions } from "../shared/expansions";
 import { mergeOnboardingState, stripProtectedOnboarding } from "../shared/onboarding";
 import { buildGrid } from "../shared/rules/grid";
@@ -75,6 +77,24 @@ for (const type of ["entrance", "encounter", "trap", "puzzle", "lore", "cache", 
     assert.equal(d.hits.length, 2, "only true neighbours become doorways");
   }
 }
+
+// settlements: real layouts for each size, and one with every kind of district
+for (const kind of ["village", "town", "city"] as const) {
+  for (const flavor of ["plains", "forest", "mountain", "swamp", "desert", "ocean"]) {
+    const districts = settlementLayout({ q: 4, r: -2, kind, name: "Testford", flavor } as any);
+    assert.ok(districts.length > 0, `${kind} has districts`);
+    const gate = districts[0];
+    const d = buildSettlement({ name: "Testford", kind, flavor, at: { q: gate.q, r: gate.r }, districts, canMove: true, heroClass: "Fighter" });
+    clean(d, `settlement ${kind} ${flavor}`);
+    const near = districts.filter((x) => (Math.abs(x.q - gate.q) + Math.abs(x.q + x.r - gate.q - gate.r) + Math.abs(x.r - gate.r)) / 2 === 1).length;
+    assert.equal(d.hits.length, near, `${kind}: the neighbouring districts are the walk targets`);
+    assert.equal(buildSettlement({ name: "T", kind, flavor, at: gate, districts, canMove: false }).hits.length, 0, "no walking while busy");
+  }
+}
+const ALL: DistrictKind[] = ["gate", "square", "tavern", "inn", "temple", "market", "smithy", "notice", "well", "homes", "stables", "guild", "library", "noble", "slums", "keep", "docks", "fishmarket", "forge", "mine", "caravanserai", "cistern", "ferry", "boardwalk", "lumberyard", "lodge", "fields"];
+const ring: Array<[number, number]> = [];
+for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if ((Math.abs(q) + Math.abs(q + r) + Math.abs(r)) / 2 <= 3) ring.push([q, r]);
+clean(buildSettlement({ name: "Everything", kind: "city", flavor: "plains", at: { q: 0, r: 0 }, districts: ALL.map((k, i) => ({ q: ring[i][0], r: ring[i][1], kind: k, name: k })), canMove: true }), "settlement with every district");
 
 // access
 assert.deepEqual(expansionAccess(undefined, "graphical"), { granted: false, enabled: false });

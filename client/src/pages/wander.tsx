@@ -48,8 +48,8 @@ import {
 } from "@/components/wander/WanderTravelUI";
 import { REALM_GLYPH, type RealmMark } from "@shared/wander/realm";
 import { WanderMapLegend } from "@/components/wander/WanderHexMap";
-import { GraphicalWanderMap } from "@/expansions/graphical";
-import { SettlementMap, type SettlementViewData } from "@/components/wander/SettlementMap";
+import { GraphicalSettlementMap, GraphicalWanderMap } from "@/expansions/graphical";
+import { type SettlementViewData } from "@/components/wander/SettlementMap";
 import { siteAt } from "@shared/wander/sites";
 import { bearing as compassBearing } from "@shared/wander/terrain";
 import { HEX_MILES } from "@shared/wander/travel";
@@ -940,8 +940,9 @@ export default function WanderPage() {
                             <ArrowLeft className="h-3.5 w-3.5 mr-1" />Back to the wilds
                           </Button>
                         </div>
-                        <SettlementMap
+                        <GraphicalSettlementMap
                           view={settlement}
+                          heroClass={selectedCharacter?.class}
                           canMove={!settlementMoveMutation.isPending && !currentOutcome && !inFight}
                           onMove={(q, r) => settlementMoveMutation.mutate({ runId: activeRun.id, toQ: q, toR: r })}
                         >
@@ -953,7 +954,7 @@ export default function WanderPage() {
                               </div>
                             </div>
                           )}
-                        </SettlementMap>
+                        </GraphicalSettlementMap>
                       </>
                     ) : (
                       <>

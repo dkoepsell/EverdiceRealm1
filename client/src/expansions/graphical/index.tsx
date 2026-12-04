@@ -9,6 +9,7 @@
 import { Component, lazy, Suspense, type ComponentProps, type ReactNode } from "react";
 import { BattleMap, type BattleMapProps } from "@/components/tactical/BattleMap";
 import { WanderHexMap } from "@/components/wander/WanderHexMap";
+import { SettlementMap } from "@/components/wander/SettlementMap";
 import type { CampaignSceneProps } from "./pixel/IsoCampaignScene";
 import type { DelveRoomProps } from "./pixel/IsoDelveRoom";
 import type { DelveRoomNode } from "./pixel/delve";
@@ -36,6 +37,7 @@ function Overlay({ on, classic, children }: { on: boolean; classic: ReactNode; c
 
 const IsoBattleMap = lazy(() => import("./pixel/IsoBattleMap"));
 const IsoWanderMap = lazy(() => import("./pixel/IsoWanderMap"));
+const IsoSettlementMap = lazy(() => import("./pixel/IsoSettlementMap"));
 const IsoCampaignScene = lazy(() => import("./pixel/IsoCampaignScene"));
 const IsoDelveRoom = lazy(() => import("./pixel/IsoDelveRoom"));
 
@@ -52,6 +54,13 @@ export function GraphicalWanderMap(props: ComponentProps<typeof WanderHexMap> & 
   const { on } = useExpansion();
   const { heroClass: _h, ...classicProps } = props;
   return <Overlay on={on} classic={<WanderHexMap {...classicProps} />}><IsoWanderMap {...props} /></Overlay>;
+}
+
+/** A town's districts on a Wander journey: pixel districts when on, else the classic map. */
+export function GraphicalSettlementMap(props: ComponentProps<typeof SettlementMap> & { heroClass?: string | null }) {
+  const { on } = useExpansion();
+  const { heroClass: _h, ...classicProps } = props;
+  return <Overlay on={on} classic={<SettlementMap {...classicProps} />}><IsoSettlementMap {...props} /></Overlay>;
 }
 
 /** A pixel backdrop for the campaign scene. Nothing at all in the classic view. */
