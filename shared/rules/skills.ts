@@ -1,5 +1,6 @@
 // Shared D&D 5e skill ↔ ability mapping and skill-check helpers.
 // Used by both the client (skill UI) and the server (downtime resolution).
+import { storedSkillKey } from "./checks";
 import { getAbilityModifier, getProficiencyBonus } from "./xp";
 
 // Skill to ability score mapping for D&D 5e
@@ -77,9 +78,7 @@ export function getSkillModifier(
   const profBonus = getProficiencyBonus(level);
 
   const skills = character.skills || [];
-  const isProficient = Array.isArray(skills) && skills.some((s: string) =>
-    s.toLowerCase().replace(/\s+/g, '_') === normalizedSkill
-  );
+  const isProficient = Array.isArray(skills) && skills.some((s: string) => storedSkillKey(s) === normalizedSkill);
 
   const totalMod = isProficient ? abilityMod + profBonus : abilityMod;
 

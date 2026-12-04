@@ -1,3 +1,4 @@
+import { storedSkillKey } from "@shared/rules/checks";
 import { useState, useEffect } from "react";
 import { CharacterRail } from "@/components/play/CharacterRail";
 import { LevelUpButton } from "./LevelUpDialog";
@@ -406,7 +407,7 @@ export default function CharacterSheet({ character, initialTab = "main" }: Chara
                   ].map((skill) => {
                     const abilityScore = character[skill.ability as keyof typeof character] as number || 10;
                     const baseMod = getModifier(abilityScore);
-                    const isProficient = character.skills?.includes(skill.name) || false;
+                    const isProficient = (character.skills ?? []).some((s: string) => storedSkillKey(s) === storedSkillKey(skill.name));
                     const profBonus = Math.ceil(1 + character.level / 4);
                     const totalMod = isProficient ? baseMod + profBonus : baseMod;
                     

@@ -89,13 +89,34 @@ export interface CheckModifier {
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s-]+/g, "_").replace(/'/g, "");
 
+/**
+ * The skill a stored proficiency entry names. Sheets and the model write them
+ * many ways ("Stealth (Dex)", "Perception +4", "DEX: Acrobatics"); strip the
+ * decoration and match what's left. Raw abilities and unknown text give null.
+ */
+export function storedSkillKey(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw
+    .replace(/\([^)]*\)/g, " ")               // "(Dex)"
+    .replace(/[+-]\s*\d+/g, " ")               // "+4"
+    .replace(/^\s*(str|dex|con|int|wis|cha)[a-z]*\s*[:-]\s*/i, " ") // "DEX: "
+    .replace(/\b(proficiency|proficient|expertise)\b/gi, " ")
+    .trim();
+  if (!cleaned) return null;
+  const exact = norm(cleaned);
+  if (SKILL_LABELS[exact]) return exact;
+  const k = normalizeSkill(cleaned);
+  return k && SKILL_LABELS[k] ? k : null;
+}
+
 export function checkModifier(char: CheckCharacter, skillRaw: string): CheckModifier {
   const skill = normalizeSkill(skillRaw) ?? "strength";
   const ability = (SKILL_ABILITY_MAP[skill] ?? "strength") as AbilityName;
   const abilityMod = getAbilityModifier(Number((char as any)[ability]) || 10);
   const prof = getProficiencyBonus(char.level || 1);
   const isRawAbility = skill === ability;
-  const proficient = !isRawAbility && Array.isArray(char.skills) && char.skills.some((s) => norm(String(s)) === skill);
+  // A stored entry counts however it's spelled: "Stealth", "stealth", "Stealth (Dex)", "Perception +4", "DEX: Acrobatics".
+  const proficient = !isRawAbility && Array.isArray(char.skills) && char.skills.some((s) => storedSkillKey(s) === skill);
   const features = parseFeatureState(char.features);
   const expertise = proficient && features.some((f) => f.id === "expertise" && (f.choices ?? []).map(norm).includes(skill));
   const jack = features.some((f) => f.id === "jack_of_all_trades");

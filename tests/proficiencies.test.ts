@@ -70,3 +70,16 @@ console.log("quick-build stats");
 
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) process.exit(1);
+
+// Stored proficiencies count however they're spelled (sheets and the model write them many ways).
+{
+  const { checkModifier, storedSkillKey } = await import("../shared/rules/checks");
+  const c = { level: 3, class: "Rogue", strength: 10, dexterity: 16, constitution: 12, intelligence: 12, wisdom: 12, charisma: 10 };
+  for (const [entry, key] of [["Stealth", "stealth"], ["Stealth (Dex)", "stealth"], ["Perception +4", "perception"], ["DEX: Acrobatics", "acrobatics"], ["Insight (Wis)", "insight"], ["sleight_of_hand", "sleight_of_hand"]] as const) {
+    if (storedSkillKey(entry) !== key) throw new Error(`storedSkillKey(${entry}) should be ${key}`);
+    if (!checkModifier({ ...c, skills: [entry] } as any, key).proficient) throw new Error(`${entry} should count as proficient in ${key}`);
+  }
+  if (checkModifier({ ...c, skills: ["Stealth (Dex)"] } as any, "perception").proficient) throw new Error("no false proficiency");
+  for (const junk of ["Dexterity", "", "Common", "Longswords"]) if (storedSkillKey(junk) !== null) throw new Error(`${junk} is not a skill`);
+  console.log("decorated skill spellings: ok");
+}

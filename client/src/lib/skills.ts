@@ -1,3 +1,4 @@
+import { storedSkillKey } from "@shared/rules/checks";
 // Skill to ability score mapping for D&D 5e
 export const SKILL_ABILITY_MAP: Record<string, string> = {
   // Strength-based
@@ -81,9 +82,7 @@ export function getSkillModifier(
   
   // Check if character has proficiency in this skill
   const skills = character.skills || [];
-  const isProficient = skills.some((s: string) => 
-    s.toLowerCase().replace(/\s+/g, '_') === normalizedSkill
-  );
+  const isProficient = skills.some((s: string) => storedSkillKey(s) === normalizedSkill);
   
   const totalMod = isProficient ? abilityMod + profBonus : abilityMod;
   
