@@ -9,9 +9,8 @@
  *
  * Safe to re-run: only touches rows whose features are empty / hit dice null.
  */
-import dotenv from "dotenv";
-dotenv.config({ override: true });
 
+import "./loadEnv"; // must stay first: loads .env before server/db reads DATABASE_URL
 import { db } from "../server/db";
 import { characters } from "@shared/schema";
 import { eq } from "drizzle-orm";

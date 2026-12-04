@@ -14,9 +14,8 @@
  * - --dry-run prints what would change and writes nothing. --user limits it
  *   to one player's characters, by username.
  */
-import dotenv from "dotenv";
-dotenv.config({ override: true });
 
+import "./loadEnv"; // must stay first: loads .env before server/db reads DATABASE_URL
 import { db } from "../server/db";
 import { characters, users } from "@shared/schema";
 import { eq } from "drizzle-orm";
