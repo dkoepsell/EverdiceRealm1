@@ -7,7 +7,7 @@
  */
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BattleMap } from "@/components/tactical/BattleMap";
+import { GraphicalBattleMap } from "@/expansions/graphical";
 import { CombatViewToggle, useCombatView } from "@/components/tactical/CombatViewToggle";
 import { type Cell, type TacticalGrid, movementBudget, tokenById } from "@shared/rules/grid";
 import { FlaskConical, Flag, HeartPulse, Shield, Swords } from "lucide-react";
@@ -207,7 +207,7 @@ export function CombatTurnPanel({
         </div>
       )}
       {onMap && tac && (
-        <BattleMap
+        <GraphicalBattleMap
           grid={tac.grid}
           meId={tac.me}
           targetId={tgt ? foeId(tgt.name) : null}

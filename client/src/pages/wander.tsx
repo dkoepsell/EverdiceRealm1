@@ -47,8 +47,9 @@ import {
   TravelBar, TravelControls, RollList, TrailsJournal, RealmSigns, checkLabel, type JournalThread,
 } from "@/components/wander/WanderTravelUI";
 import { REALM_GLYPH, type RealmMark } from "@shared/wander/realm";
-import { WanderHexMap, WanderMapLegend } from "@/components/wander/WanderHexMap";
-import { SettlementMap, type SettlementViewData } from "@/components/wander/SettlementMap";
+import { WanderMapLegend } from "@/components/wander/WanderHexMap";
+import { GraphicalSettlementMap, GraphicalWanderMap } from "@/expansions/graphical";
+import { type SettlementViewData } from "@/components/wander/SettlementMap";
 import { siteAt } from "@shared/wander/sites";
 import { bearing as compassBearing } from "@shared/wander/terrain";
 import { HEX_MILES } from "@shared/wander/travel";
@@ -939,8 +940,9 @@ export default function WanderPage() {
                             <ArrowLeft className="h-3.5 w-3.5 mr-1" />Back to the wilds
                           </Button>
                         </div>
-                        <SettlementMap
+                        <GraphicalSettlementMap
                           view={settlement}
+                          heroClass={selectedCharacter?.class}
                           canMove={!settlementMoveMutation.isPending && !currentOutcome && !inFight}
                           onMove={(q, r) => settlementMoveMutation.mutate({ runId: activeRun.id, toQ: q, toR: r })}
                         >
@@ -952,12 +954,12 @@ export default function WanderPage() {
                               </div>
                             </div>
                           )}
-                        </SettlementMap>
+                        </GraphicalSettlementMap>
                       </>
                     ) : (
                       <>
                     <WanderMapLegend />
-                    <WanderHexMap
+                    <GraphicalWanderMap
                       hexes={gridHexes}
                       current={{ q: activeRun?.currentHexQ ?? 0, r: activeRun?.currentHexR ?? 0 }}
                       route={route}
@@ -968,6 +970,7 @@ export default function WanderPage() {
                       onMove={handleMove}
                       pace={travel ? pace : "normal"}
                       exhaustion={travel?.exhaustion ?? 0}
+                      heroClass={selectedCharacter?.class}
                     >
                       {isMoving && (
                           <div className="absolute inset-0 flex items-center justify-center bg-black/30">
@@ -987,7 +990,7 @@ export default function WanderPage() {
                           </div>
                         </div>
                       )}
-                    </WanderHexMap>
+                    </GraphicalWanderMap>
                       </>
                     )}
                   </CardContent>

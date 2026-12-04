@@ -14,6 +14,7 @@ import { PlayHeader } from "@/components/play/PlayHeader";
 import { PlayRightRail } from "@/components/play/PlayRightRail";
 import { EpisodeEndCard, type EpisodeCardData } from "@/components/play/EpisodeEndCard";
 import { CombatTurnPanel, ClockDial, type ClassTurnResult } from "@/components/combat/CombatTurnPanel";
+import { GraphicalCampaignScene } from "@/expansions/graphical";
 import { attackAbilityMod, weaponProfile } from "@shared/rules/classActions";
 import { resolveFlags } from "@shared/engagementFlags";
 import { DangerPacingSetting } from "@/components/campaign/DangerPacingSetting";
@@ -4125,6 +4126,21 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                       }
                     />
                     
+                    {/* Everdice Graphical (an expansion): a pixel backdrop of where you are. Renders nothing unless the player has it on. */}
+                    <GraphicalCampaignScene
+                      location={currentLocation || ''}
+                      narrative={currentSession?.narrative}
+                      sceneType={(currentSession as any)?.sceneType}
+                      party={(participants || []).filter((p: any) => p.character).map((p: any) => ({
+                        name: p.character.name,
+                        cls: p.character.class || p.character.occupation,
+                        hpPct: p.character.maxHitPoints ? Math.max(0, (p.character.hitPoints ?? 0) / p.character.maxHitPoints) : null,
+                        out: (p.character.hitPoints ?? 1) <= 0,
+                      }))}
+                      me={activeCharacter?.name}
+                      combat={parsedStoryState?.inCombat ? { campaignId: campaign.id, characterId: activeCharacter?.id } : null}
+                    />
+
                     {/* ===== CURRENT SCENE - The main story area with glowing pulsing border ===== */}
                     <ContextualHint hintId="narrative_choices" position="bottom" delay={1000}>
                       <div

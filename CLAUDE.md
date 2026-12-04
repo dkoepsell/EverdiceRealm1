@@ -85,6 +85,7 @@ Single Express server on port 5000 serves both the REST/WebSocket API and (in pr
 | Discord | `server/discord.ts` | Discord bot for remote play |
 | Post-Combat | `server/postCombatRewards.ts` | Loot/XP generation |
 | Tactical grid | `shared/rules/grid.ts` + `server/play/tactical/` | Battle-map rules (movement, reach, opportunity attacks, range, cover, areas) for the `tacticalGrid` flag; used by the skirmish engine and campaign combat, previewed by `client/src/components/tactical/BattleMap.tsx` |
+| Expansions | `shared/expansions.ts` + `server/play/expansions/routes.ts` + `client/src/expansions/` | Admin-granted presentation packs, switched on/off per player (stored in `users.onboardingState.expansions`, no migration). **Everdice Graphical** (`client/src/expansions/graphical/`) redraws campaign scenes, battle maps, Delve rooms, the Wander map and Wander settlements as isometric pixel art. Overlay only: core screens render its slots (`GraphicalBattleMap`, `GraphicalWanderMap`, `GraphicalSettlementMap`, `GraphicalCampaignScene`, `GraphicalDelveRoom`), which fall back to the classic view when it's off or if it throws. Never put game logic in an expansion |
 
 ### Frontend Pages & Components
 

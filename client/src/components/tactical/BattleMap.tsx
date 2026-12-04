@@ -350,7 +350,7 @@ export function BattleMap(props: BattleMapProps) {
   );
 }
 
-function MapLegend({ preview, hasDestination, targetName }: { preview: MovePreview; hasDestination: boolean; targetName?: string }) {
+export function MapLegend({ preview, hasDestination, targetName }: { preview: MovePreview; hasDestination: boolean; targetName?: string }) {
   const lines: { text: string; tone: "ok" | "warn" | "bad" | "plain" }[] = [];
   if (hasDestination) {
     if (!preview.ok) lines.push({ text: preview.error ?? "You can't move there.", tone: "bad" });

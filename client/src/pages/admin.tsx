@@ -1,3 +1,4 @@
+import { ExpansionGrantsPanel } from "@/expansions/graphical/AdminGrants";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
@@ -598,6 +599,11 @@ export default function AdminPage() {
             {isFullAdmin && (
               <TabsTrigger value="campaigns" className="flex items-center gap-2 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
                 <MapPin className="h-4 w-4" /> Campaigns
+              </TabsTrigger>
+            )}
+            {isFullAdmin && (
+              <TabsTrigger value="expansions" className="flex items-center gap-2 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                <Sparkles className="h-4 w-4" /> Expansions
               </TabsTrigger>
             )}
             <TabsTrigger value="feedback" className="flex items-center gap-2 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
@@ -1540,6 +1546,12 @@ export default function AdminPage() {
               </CardContent>
             </Card>
           </TabsContent>
+
+          {isFullAdmin && (
+            <TabsContent value="expansions">
+              <ExpansionGrantsPanel />
+            </TabsContent>
+          )}
 
           <TabsContent value="feedback">
             <Card className="border-primary/20 bg-card/50 backdrop-blur">

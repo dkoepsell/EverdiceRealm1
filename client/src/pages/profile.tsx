@@ -1,3 +1,4 @@
+import { ExpansionsCard } from "@/expansions/graphical/controls";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter";
@@ -189,6 +190,7 @@ export default function ProfilePage() {
         </motion.div>
 
         <div className="grid gap-6">
+          <ExpansionsCard />
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
