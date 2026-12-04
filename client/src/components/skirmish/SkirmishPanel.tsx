@@ -12,7 +12,7 @@ import { Swords, Shield, Eye, Footprints, Wind, Sparkles, Heart, Loader2, Skull,
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { BehindTheScreen } from "@/components/dm/BehindTheScreen";
-import { BattleMap } from "@/components/tactical/BattleMap";
+import { GraphicalBattleMap } from "@/expansions/graphical";
 import { CombatViewToggle, useCombatView } from "@/components/tactical/CombatViewToggle";
 import { type Cell, type Direction, type TacticalGrid, DIRECTIONS, bestDirection } from "@shared/rules/grid";
 
@@ -186,7 +186,7 @@ export function SkirmishPanel({
           </div>
         )}
         {onMap && s.grid && !ended && (
-          <BattleMap
+          <GraphicalBattleMap
             grid={s.grid}
             meId="pc"
             targetId={target?.id ?? null}

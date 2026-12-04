@@ -7,6 +7,7 @@ import AudioControls from "@/components/audio/AudioControls";
 import ThemeToggle from "@/components/layout/ThemeToggle";
 import { useAuth } from "@/hooks/use-auth";
 import { getQueryFn } from "@/lib/queryClient";
+import { GraphicalMenuItem } from "@/expansions/graphical/controls";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -312,6 +313,7 @@ export default function Navbar() {
                         Blog
                       </Link>
                     </DropdownMenuItem>
+                    <GraphicalMenuItem />
                     <DropdownMenuSeparator />
                     <DropdownMenuItem asChild>
                       <Link href="/profile" className="flex items-center cursor-pointer">

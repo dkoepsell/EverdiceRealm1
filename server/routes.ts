@@ -132,9 +132,10 @@ import {
   characterInventory,
   characterBounties,
 } from "@shared/schema";
-import { mergeOnboardingState, parseOnboardingState } from "@shared/onboarding";
+import { mergeOnboardingState, parseOnboardingState, stripProtectedOnboarding } from "@shared/onboarding";
 import { updateFallen } from "@shared/rules/fallen";
 import { registerFallenRoutes } from "./play/fallen/routes";
+import { registerExpansionRoutes } from "./play/expansions/routes";
 import { assignRolledScores, defaultSkillProficiencies } from "@shared/rules/proficiencies";
 import { markViewing, resolvePrefs, scheduleTurnAlert, type TurnAlertDeps } from "./lib/turnAlerts";
 import { sendEmail as sendTransactionalEmail, isEmailConfigured as emailIsConfigured, appBaseUrl as emailBaseUrl } from "./lib/email";
@@ -1742,6 +1743,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerLevelUpRoutes(app);
   registerCheckRoutes(app);
   registerFallenRoutes(app);
+  registerExpansionRoutes(app);
   registerLedgerRoutes(app);
   registerTableRoutes(app);
   registerCompanionRoutes(app);
@@ -2089,7 +2091,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const userId = req.user.id;
       const current = await storage.getUser(userId);
-      const patch = req.body && typeof req.body === "object" ? req.body : {};
+      // Expansions are admin-granted: a player can't give themselves one here.
+      const patch = stripProtectedOnboarding(req.body);
       const next = mergeOnboardingState(parseOnboardingState(current?.onboardingState), patch);
       const updated = await storage.updateUser(userId, { onboardingState: next as any });
       res.json({ onboardingState: updated?.onboardingState ?? next });

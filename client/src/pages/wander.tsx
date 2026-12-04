@@ -47,7 +47,8 @@ import {
   TravelBar, TravelControls, RollList, TrailsJournal, RealmSigns, checkLabel, type JournalThread,
 } from "@/components/wander/WanderTravelUI";
 import { REALM_GLYPH, type RealmMark } from "@shared/wander/realm";
-import { WanderHexMap, WanderMapLegend } from "@/components/wander/WanderHexMap";
+import { WanderMapLegend } from "@/components/wander/WanderHexMap";
+import { GraphicalWanderMap } from "@/expansions/graphical";
 import { SettlementMap, type SettlementViewData } from "@/components/wander/SettlementMap";
 import { siteAt } from "@shared/wander/sites";
 import { bearing as compassBearing } from "@shared/wander/terrain";
@@ -957,7 +958,7 @@ export default function WanderPage() {
                     ) : (
                       <>
                     <WanderMapLegend />
-                    <WanderHexMap
+                    <GraphicalWanderMap
                       hexes={gridHexes}
                       current={{ q: activeRun?.currentHexQ ?? 0, r: activeRun?.currentHexR ?? 0 }}
                       route={route}
@@ -968,6 +969,7 @@ export default function WanderPage() {
                       onMove={handleMove}
                       pace={travel ? pace : "normal"}
                       exhaustion={travel?.exhaustion ?? 0}
+                      heroClass={selectedCharacter?.class}
                     >
                       {isMoving && (
                           <div className="absolute inset-0 flex items-center justify-center bg-black/30">
@@ -987,7 +989,7 @@ export default function WanderPage() {
                           </div>
                         </div>
                       )}
-                    </WanderHexMap>
+                    </GraphicalWanderMap>
                       </>
                     )}
                   </CardContent>

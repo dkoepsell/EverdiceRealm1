@@ -1,3 +1,4 @@
+import { GraphicalDelveRoom } from "@/expansions/graphical";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { SkirmishPanel } from "@/components/skirmish/SkirmishPanel";
@@ -1077,6 +1078,19 @@ export default function DelvePage() {
             </div>
 
             <div className="flex-1 p-4 space-y-4 overflow-y-auto">
+              {(() => {
+                const here = activeRunData.revealedNodes.find((n) => n.q === run.currentQ && n.r === run.currentR);
+                return here ? (
+                  <GraphicalDelveRoom
+                    node={here}
+                    revealed={activeRunData.revealedNodes}
+                    cleared={(run.clearedNodes as string[]) || []}
+                    lightTicks={run.lightTicks}
+                    heroClass={characters?.find((c: any) => c.id === run.characterId)?.class}
+                    onGo={handleNodeClick}
+                  />
+                ) : null;
+              })()}
               <AnimatePresence mode="wait">
                 {currentNodeResolution && !lastActionResult && (
                   <motion.div

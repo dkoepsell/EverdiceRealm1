@@ -9,6 +9,8 @@
  * Shared by client and server; import from "@shared/onboarding".
  */
 
+import { mergeExpansions, type ExpansionsState } from "./expansions";
+
 export type FunnelStep = "character" | "tone" | "playing" | "done";
 
 /**
@@ -71,6 +73,18 @@ export interface OnboardingState {
   dmInvited?: boolean;
   /** Player accepted the DM on-ramp. */
   dmStarted?: boolean;
+  /** Expansions an admin granted, and the player's own on/off switch (shared/expansions.ts). */
+  expansions?: ExpansionsState;
+}
+
+/**
+ * Keys a player may not set through the generic onboarding PATCH. Expansions
+ * are granted by an admin and switched through their own route.
+ */
+export function stripProtectedOnboarding(patch: unknown): Partial<OnboardingState> {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return {};
+  const { expansions: _ignored, ...rest } = patch as OnboardingState;
+  return rest;
 }
 
 /** Coerce an unknown jsonb value into a safe OnboardingState object. */
@@ -89,6 +103,7 @@ export function mergeOnboardingState(
   if (patch.funnel) next.funnel = { ...base.funnel, ...patch.funnel } as FunnelState;
   if (patch.email) next.email = { ...base.email, ...patch.email };
   if (patch.turnAlerts) next.turnAlerts = { ...base.turnAlerts, ...patch.turnAlerts };
+  if (patch.expansions) next.expansions = mergeExpansions(base.expansions, patch.expansions);
   if (patch.seenTips) {
     // union, preserve order, dedupe
     next.seenTips = Array.from(new Set([...(base.seenTips ?? []), ...patch.seenTips]));
