@@ -51,6 +51,30 @@ function matchesPresentedChoice(choice: string, presented: string[]): boolean {
   return presented.some((p) => norm(p) === target);
 }
 
+/**
+ * The combat panel's own buttons ("Attack Goblin 2 with Longsword (Rage) from
+ * behind the wagon", "Shove Bandit into the campfire", "Use the barrels on a
+ * slope against Thug", "Dash", "Dodge"). They are presented controls, not
+ * prose the player wrote, but they aren't in the story's menu either, so
+ * they were logged as improvised freeform and inflated the off-menu numbers
+ * (and "Dash" read as a struggling player). Matched as whole labels only.
+ */
+const COMBAT_BUTTON = new RegExp(
+  "^(?:" + [
+    "attack the nearest enemy",
+    "attack [\\w' +-]{1,40} with [\\w' +-]{1,40}?(?: \\(rage\\))?(?: from behind the [\\w' -]{1,40})?",
+    "shove [\\w' -]{1,40} into the [\\w' -]{1,40}",
+    "use the [\\w' -]{1,40} against [\\w' -]{1,40}",
+    "(?:dash|dodge|disengage|hide|help|ready|defend)(?: and rage)?(?: from behind the [\\w' -]{1,40})?",
+  ].join("|") + ")$",
+  "i",
+);
+
+export function isCombatButton(choice: string): boolean {
+  const t = (choice || "").trim();
+  return t.length > 0 && t.length <= 90 && !/\b(i|my|me)\b/i.test(t) && COMBAT_BUTTON.test(t);
+}
+
 export interface ClassifyTurnInput {
   turnIndex: number;
   choice: string;
@@ -75,7 +99,7 @@ export function classifyTurn(input: ClassifyTurnInput): TurnSignal {
   const inputLength = text.length;
   const elaborationScore = scoreElaboration(text);
 
-  const onMenu = matchesPresentedChoice(text, presentedChoices);
+  const onMenu = matchesPresentedChoice(text, presentedChoices) || isCombatButton(text);
   const inputMode: InputMode = onMenu ? "menu" : "freeform";
   const resolutionType: ResolutionType = onMenu ? "scripted_edge" : "improvised";
 

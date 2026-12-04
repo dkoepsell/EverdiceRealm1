@@ -32,8 +32,10 @@ import { registerCheckRoutes } from "./play/checks/routes";
 import { trustedRollResult } from "./play/checks/rollToken";
 import { beatForTurn, beatPromptLine, parseDirectorState, pickNextBeat } from "./play/director/beats";
 import { applyTurnMechanics, buildPromptExtras } from "./play/director/turnGuidance";
-import { LOCATION_DANGER_SCHEMA, alarmSegmentsFor, dangerTurn, parseLocationDanger, planFor, seededRng } from "./play/director/dangerTurn";
-import { applySkirmishPlan, ensureHazardChoice, maybeReinforce, terrainFor } from "./play/director/danger";
+import { LOCATION_DANGER_SCHEMA, alarmSegmentsFor, dangerTurn, parseLocationDanger, planFor, rememberFeatures, sceneTextFor, seededRng, settingTextFor } from "./play/director/dangerTurn";
+import { loadFoes } from "./play/director/loadFoes";
+import { traceRollPayload } from "./play/checks/traceRoll";
+import { applySkirmishPlan, ensureHazardChoice, maybeReinforce, terrainFor, terrainForScene } from "./play/director/danger";
 import { pickBattlefield } from "@shared/rules/battlefield";
 import { alignmentPromptLine } from "@shared/rules/alignment";
 import { backgroundFeatureFor } from "@shared/rules/backgrounds";
@@ -18758,6 +18760,7 @@ Instead, describe environments that MATCH the campaign's actual setting and the 
       });
       // Danger spec: a planned skirmish or hazard for this scene, and last scene's hazard resolved.
       const turnPacing = resolvePacing(campaign);
+      const turnFoes = turnFlags.dangerPacing ? await loadFoes(campaign as any) : [];
       const turnDanger = dangerTurn(turnFlags, directorState, baseTurnBeat as any, {
         trigger: p4.trigger && !sessionStoryState.inCombat ? p4.trigger : null,
         rollResult,
@@ -18771,6 +18774,10 @@ Instead, describe environments that MATCH the campaign's actual setting and the 
           partySize: Math.max(1, participants.filter((p: any) => p.characterId).length),
           pacing: turnPacing,
           locationText: sessionStoryState.location ?? currentLocation,
+          sceneText: sceneTextFor(currentSession.title, currentSession.narrative),
+          settingText: settingTextFor(campaign),
+          foes: turnFoes,
+          recentFeatures: Array.isArray(sessionStoryState.recentFeatures) ? sessionStoryState.recentFeatures : [],
           climax: currentChapter >= (campaign.totalChapters || 5),
         },
       });
@@ -22341,9 +22348,17 @@ ${cachedNarrative}
         const field = (mergedStoryState as any).battlefield ?? (storyAdvancement.storyState as any)?.battlefield ?? sessionStoryState.battlefield;
         (mergedStoryState as any).battlefield = Array.isArray(field) && field.length
           ? field
-          : pickBattlefield(terrainFor((mergedStoryState as any).location ?? currentLocation), playerCharacter?.level || 1,
-              seededRng(`${campaignId}:field:${currentChapter}:${Number(sessionStoryState.turnsInChapter) || 0}`));
+          : pickBattlefield(
+              terrainForScene((mergedStoryState as any).location ?? currentLocation, sceneTextFor(currentSession.title, storyAdvancement.narrative), settingTextFor(campaign)),
+              playerCharacter?.level || 1,
+              seededRng(`${campaignId}:field:${currentChapter}:${Number(sessionStoryState.turnsInChapter) || 0}`),
+              Array.isArray(sessionStoryState.recentFeatures) ? sessionStoryState.recentFeatures : []);
+        // A new fight: remember what this one had, so the next one is somewhere else.
+        (mergedStoryState as any).recentFeatures = !combatWasOn
+          ? rememberFeatures(sessionStoryState.recentFeatures, (mergedStoryState as any).battlefield)
+          : sessionStoryState.recentFeatures;
       } else if (!combatIsOn) {
+        if (Array.isArray(sessionStoryState.recentFeatures)) (mergedStoryState as any).recentFeatures = sessionStoryState.recentFeatures;
         delete (mergedStoryState as any).battlefield;
         delete (mergedStoryState as any).telegraphs;
         delete (mergedStoryState as any).twistUsed;
@@ -22387,6 +22402,10 @@ ${cachedNarrative}
             partySize: Math.max(1, participants.filter((p: any) => p.characterId).length),
             pacing: turnPacing,
             locationText: (mergedStoryState as any).location ?? currentLocation,
+            sceneText: sceneTextFor(currentSession.title, storyAdvancement.narrative),
+            settingText: settingTextFor(campaign),
+            foes: turnFoes,
+            recentFeatures: Array.isArray((mergedStoryState as any).recentFeatures) ? (mergedStoryState as any).recentFeatures : [],
             climax: currentChapter >= (campaign.totalChapters || 5),
           }) ?? undefined;
           // A hazard staged this scene waits one turn for the player's saving throw.
@@ -23372,6 +23391,27 @@ ${cachedNarrative}
             updatedAt: new Date().toISOString()
           });
           
+          // Record the turn's dice and damage too: without them a trace can't show
+          // whether a fight cost anything or a check ever failed.
+          const traceSession = { sessionId: `session.${campaign.currentSession}`, who: `pc.${characterId}` };
+          const traceRoll = traceRollPayload(rollResult, `pc.${characterId}`);
+          if (traceRoll) await recordTrace(campaignId, "dnd5e.roll", traceRoll, traceSession);
+          if (damageDealt > 0) {
+            await recordTrace(campaignId, "dnd5e.damage", {
+              by: `pc.${characterId}`,
+              target: rollResult?.targetName ?? null,
+              amount: damageDealt,
+            }, traceSession);
+          }
+          if (damageTaken > 0) {
+            await recordTrace(campaignId, "dnd5e.damage", {
+              target: `pc.${characterId}`,
+              amount: damageTaken,
+              hp: newHitPoints,
+              maxHp: newMaxHitPoints,
+            }, traceSession);
+          }
+
           // Record trace events for character progression
           if (xpAwarded > 0) {
             await recordTrace(campaignId, "state.set", {
@@ -25298,6 +25338,10 @@ Respond with JSON:
               partySize: Math.max(1, validCharacters.length),
               pacing: resolvePacing(campaign),
               locationText: storyState.location ?? currentLocation,
+              sceneText: sceneTextFor(latestSession?.title, latestSession?.narrative),
+              settingText: settingTextFor(campaign),
+              foes: resolveFlags(campaign).dangerPacing ? await loadFoes(campaign as any) : [],
+              recentFeatures: Array.isArray(storyState.recentFeatures) ? storyState.recentFeatures : [],
               climax: (campaign.currentSession || 1) >= (campaign.totalChapters || 5),
             },
           })

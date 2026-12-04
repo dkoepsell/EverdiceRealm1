@@ -33,7 +33,7 @@ export interface BattlefieldFeature {
   spent?: boolean;
 }
 
-type Terrainish = "crypt" | "cave" | "forest" | "swamp" | "coast" | "desert" | "mountain" | "snow" | "town" | "ruin" | "road";
+type Terrainish = "crypt" | "underground" | "cave" | "forest" | "swamp" | "coast" | "desert" | "mountain" | "snow" | "town" | "ruin" | "road";
 
 const T = (f: Omit<BattlefieldFeature, "detail"> & { detail?: string }) => f;
 
@@ -42,6 +42,14 @@ const TABLE: Record<Terrainish, ReturnType<typeof T>[]> = {
     T({ id: "sarcophagus", name: "Stone sarcophagus", kind: "cover", cover: 5 }),
     T({ id: "pillar", name: "Crumbling pillar", kind: "interactable", check: { skill: "athletics", dc: 13 }, save: { ability: "dexterity", dc: 13 }, damage: "2d10", damageType: "bludgeoning" }),
     T({ id: "open_grave", name: "Open grave", kind: "push_hazard", damage: "1d6", damageType: "bludgeoning" }),
+  ],
+  underground: [
+    T({ id: "stone_pillar", name: "Stone pillar", kind: "cover", cover: 5 }),
+    T({ id: "ledger_shelves", name: "Shelves of old ledgers", kind: "cover", cover: 2 }),
+    T({ id: "scaffolding", name: "Rotten scaffolding", kind: "interactable", check: { skill: "athletics", dc: 12 }, save: { ability: "dexterity", dc: 13 }, damage: "2d10", damageType: "bludgeoning" }),
+    T({ id: "sluice", name: "Sluice gate", kind: "interactable", check: { skill: "athletics", dc: 13 }, save: { ability: "dexterity", dc: 13 }, damage: "2d10", damageType: "bludgeoning" }),
+    T({ id: "drain", name: "Open drain channel", kind: "push_hazard", damage: "1d6", damageType: "bludgeoning" }),
+    T({ id: "stairwell", name: "Stone stairwell", kind: "push_hazard", damage: "2d6", damageType: "bludgeoning" }),
   ],
   cave: [
     T({ id: "boulder", name: "Boulder", kind: "cover", cover: 2 }),
@@ -80,17 +88,23 @@ const TABLE: Record<Terrainish, ReturnType<typeof T>[]> = {
   ],
   town: [
     T({ id: "table", name: "Overturned table", kind: "cover", cover: 2 }),
+    T({ id: "stall", name: "Market stall", kind: "cover", cover: 2 }),
+    T({ id: "barrel_stack", name: "Stacked barrels", kind: "interactable", check: { skill: "athletics", dc: 12 }, save: { ability: "dexterity", dc: 13 }, damage: "2d10", damageType: "bludgeoning" }),
+    T({ id: "stairs", name: "Steep stairs", kind: "push_hazard", damage: "1d6", damageType: "bludgeoning" }),
     T({ id: "chandelier", name: "Chandelier on a rope", kind: "interactable", check: { skill: "sleight_of_hand", dc: 12 }, save: { ability: "dexterity", dc: 13 }, damage: "2d10", damageType: "bludgeoning" }),
     T({ id: "hearth", name: "Roaring hearth", kind: "push_hazard", damage: "1d10", damageType: "fire" }),
     T({ id: "lamp_oil", name: "Lamp oil and a lantern", kind: "interactable", check: { skill: "sleight_of_hand", dc: 12 }, save: { ability: "dexterity", dc: 13 }, damage: "2d10", damageType: "fire" }),
   ],
   ruin: [
     T({ id: "wall", name: "Broken wall", kind: "cover", cover: 5 }),
+    T({ id: "statue", name: "Toppled statue", kind: "cover", cover: 2 }),
     T({ id: "arch", name: "Cracked archway", kind: "interactable", check: { skill: "athletics", dc: 14 }, save: { ability: "dexterity", dc: 13 }, damage: "2d10", damageType: "bludgeoning" }),
     T({ id: "brazier", name: "Burning brazier", kind: "push_hazard", damage: "1d10", damageType: "fire" }),
   ],
   road: [
     T({ id: "wagon", name: "Wagon", kind: "cover", cover: 5 }),
+    T({ id: "fallen_tree", name: "Fallen tree", kind: "cover", cover: 2 }),
+    T({ id: "bank", name: "Steep bank", kind: "push_hazard", damage: "1d6", damageType: "bludgeoning" }),
     T({ id: "barrels", name: "Barrels on a slope", kind: "interactable", check: { skill: "athletics", dc: 12 }, save: { ability: "dexterity", dc: 13 }, damage: "2d10", damageType: "bludgeoning" }),
     T({ id: "campfire", name: "Campfire", kind: "push_hazard", damage: "1d10", damageType: "fire" }),
   ],
@@ -111,10 +125,15 @@ function scaleDamage(expr: string, level: number): string {
 }
 
 /** One cover, plus one or two others, for a fight in this terrain. */
-export function pickBattlefield(terrain: string, level: number, rng: () => number = Math.random): BattlefieldFeature[] {
+export function pickBattlefield(terrain: string, level: number, rng: () => number = Math.random, avoid: readonly string[] = []): BattlefieldFeature[] {
   const table = TABLE[(terrain as Terrainish)] ?? TABLE.road;
-  const cover = table.filter((f) => f.kind === "cover");
-  const others = table.filter((f) => f.kind !== "cover");
+  // Prefer things the last few fights didn't have; fall back to the full table when that leaves nothing.
+  const fresh = (list: typeof table) => {
+    const unseen = list.filter((f) => !avoid.includes(f.id));
+    return unseen.length ? unseen : list;
+  };
+  const cover = fresh(table.filter((f) => f.kind === "cover"));
+  const others = fresh(table.filter((f) => f.kind !== "cover"));
   const out: BattlefieldFeature[] = [];
   if (cover.length) out.push(cover[Math.floor(rng() * cover.length)] as BattlefieldFeature);
   const shuffled = [...others].sort(() => rng() - 0.5);
