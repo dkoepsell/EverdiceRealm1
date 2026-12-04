@@ -4,9 +4,8 @@
  *
  * Safe to re-run — uses INSERT ... ON CONFLICT DO NOTHING.
  */
-import dotenv from "dotenv";
-dotenv.config({ override: true });
 
+import "./loadEnv"; // must stay first: loads .env before server/db reads DATABASE_URL
 import { db } from "../server/db";
 import { badges } from "@shared/schema";
 import { sql } from "drizzle-orm";
