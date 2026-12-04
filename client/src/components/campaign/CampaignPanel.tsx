@@ -4139,6 +4139,8 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                       }))}
                       me={activeCharacter?.name}
                       campaignId={campaign.id}
+                      localMap={dungeonMapData as any}
+                      mapTheme={mapEnvironment?.type}
                       combat={parsedStoryState?.inCombat ? { campaignId: campaign.id, characterId: activeCharacter?.id } : null}
                     />
 

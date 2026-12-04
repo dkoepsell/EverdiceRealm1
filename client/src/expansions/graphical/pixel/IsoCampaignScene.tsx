@@ -4,7 +4,8 @@
  * only reads what the campaign view already has. A player can fold it away.
  */
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { buildLocalMap, type LocalMap } from "./localmap";
 import { buildScene, SCENE_LABEL, type SceneFigure } from "./scenes";
 import { LIGHT_LABEL, resolvePlace, type ExplorationData, type WorldLocationLite } from "./place";
 import { PixelSvg } from "./PixelSvg";
@@ -17,6 +18,10 @@ export interface CampaignSceneProps {
   party: SceneFigure[];
   foes?: SceneFigure[];
   me?: string | null;
+  /** The campaign's local tile map for this place, with the party's square, when it has one. */
+  localMap?: LocalMap | null;
+  /** The campaign view's theme for that map (Forest, Cave, Castle, Crypt...). */
+  mapTheme?: string | null;
   /** Where the campaign map and world map are read from. */
   campaignId?: number | null;
   /** In a fight, the foes are read from the same combat options the combat panel loads. */
@@ -46,7 +51,12 @@ export default function IsoCampaignScene(p: CampaignSceneProps) {
   })) : []);
   const head = (p.narrative ?? "").slice(0, 600);
   // The same data the campaign view already loads: its map, and the world's locations.
-  const { data: exploration } = useQuery<ExplorationData>({ queryKey: [`/api/campaigns/${p.campaignId}/exploration`], enabled: !!p.campaignId, staleTime: 30_000 });
+  const exKey = [`/api/campaigns/${p.campaignId}/exploration`];
+  const { data: exploration } = useQuery<ExplorationData>({ queryKey: exKey, enabled: !!p.campaignId, staleTime: 30_000 });
+  // Each new narration may have moved the party on the campaign map: read it again.
+  const qc = useQueryClient();
+  const narrationKey = (p.narrative ?? "").length + ":" + (p.narrative ?? "").slice(-80);
+  useEffect(() => { if (p.campaignId) qc.invalidateQueries({ queryKey: exKey }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [p.campaignId, narrationKey]);
   const { data: worldLocations } = useQuery<WorldLocationLite[]>({ queryKey: ["/api/world/locations"], staleTime: 5 * 60_000 });
   const place = useMemo(
     () => resolvePlace({ location: p.location, narrative: p.narrative, sceneType: p.sceneType, exploration, worldLocations }),
@@ -56,18 +66,24 @@ export default function IsoCampaignScene(p: CampaignSceneProps) {
   const light = place.timeSource === "not recorded" ? null : place.light;
   const partyKey = p.party.map((m) => `${m.name}:${m.cls}:${m.hpPct?.toFixed(2)}:${m.out ? 1 : 0}`).join("|");
   const foeKey = foes.map((m) => `${m.name}:${m.hpPct?.toFixed(2)}:${m.out ? 1 : 0}`).join("|");
+  const tiled = !!(p.localMap && Array.isArray(p.localMap.tiles) && p.localMap.tiles.length && p.localMap.playerPosition);
+  const mapKey = tiled ? `${p.localMap!.playerPosition!.x},${p.localMap!.playerPosition!.y}:${(p.localMap!.entities ?? []).length}:${p.localMap!.tiles.reduce((n, row) => n + row.filter((t) => t?.explored).length, 0)}:${p.localMap!.lighting ?? ""}` : "";
   const drawing = useMemo(
-    () => buildScene({ location: place.name || p.location, narrative: head, sceneType: p.sceneType, party: p.party, foes, me: p.me, light }, kind),
+    () => tiled
+      ? buildLocalMap({ map: p.localMap!, environment: p.mapTheme, party: p.party, foes, me: p.me, light })
+      : buildScene({ location: place.name || p.location, narrative: head, sceneType: p.sceneType, party: p.party, foes, me: p.me, light }, kind),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kind, light, place.name, p.location, partyKey, foeKey, p.me],
+    [tiled, mapKey, p.mapTheme, kind, light, place.name, p.location, partyKey, foeKey, p.me],
   );
   return (
     <div className="mb-4" data-testid="campaign-scene-pixel">
       <PixelFrame
-        title={<span title={`Place: from the ${place.source}. Time: ${place.timeSource === "not recorded" ? "the campaign doesn't record it" : `from the ${place.timeSource}`}.`}>
-          {place.name || SCENE_LABEL[kind]}
+        title={<span title={tiled
+          ? "Drawn tile for tile from the campaign's local map, around the party's square. It moves when the story moves you."
+          : `Place: from the ${place.source}. Time: ${place.timeSource === "not recorded" ? "the campaign doesn't record it" : `from the ${place.timeSource}`}.`}>
+          {tiled ? (p.localMap!.currentRoom?.name || p.location || p.localMap!.name) : (place.name || SCENE_LABEL[kind])}
           <span className="ml-2 text-[#c0cbdc]">
-            {place.terrain ? `${place.terrain} · ` : ""}{place.timeSource === "not recorded" ? "time not recorded" : LIGHT_LABEL[place.light]}
+            {tiled ? "Local map · " : place.terrain ? `${place.terrain} · ` : ""}{place.timeSource === "not recorded" ? "time not recorded" : LIGHT_LABEL[place.light]}
           </span>
         </span>}
         right={<PixelButton onClick={() => setFolded((f) => !f)}>{folded ? "SHOW" : "HIDE"}</PixelButton>}

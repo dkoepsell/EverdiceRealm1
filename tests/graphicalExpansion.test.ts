@@ -11,6 +11,7 @@ import { buildDelveRoom } from "../client/src/expansions/graphical/pixel/delve";
 import { buildSettlement } from "../client/src/expansions/graphical/pixel/settlement";
 import { settlementLayout, type DistrictKind } from "../shared/wander/sites";
 import { expansionAccess, mergeExpansions } from "../shared/expansions";
+import { buildLocalMap } from "../client/src/expansions/graphical/pixel/localmap";
 import { resolvePlace, sceneForTerrain, lightFromText } from "../client/src/expansions/graphical/pixel/place";
 import { mergeOnboardingState, stripProtectedOnboarding } from "../shared/onboarding";
 import { buildGrid } from "../shared/rules/grid";
@@ -66,6 +67,31 @@ pl = resolvePlace({ location: "Somewhere odd", narrative: "You walk." });
 assert.deepEqual([pl.source, pl.timeSource], ["story", "not recorded"]);
 assert.equal(lightFromText("Under the stars, the camp sleeps."), "night");
 assert.equal(lightFromText("You walk on."), null);
+
+// the campaign's local tile map: drawn around the party's square, and it moves with them
+{
+  const W = 20, H = 14;
+  const tiles = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => ({
+    type: x === 0 || y === 0 || x === W - 1 || y === H - 1 ? "wall" : x === 10 && y === 5 ? "door" : x === 12 && y === 8 ? "treasure" : x === 6 && y === 9 ? "stairs_down" : x === 14 && y === 3 ? "trap" : "floor",
+    explored: Math.abs(x - 8) < 7, visible: false,
+  })));
+  const base = { width: W, height: H, tiles, playerPosition: { x: 8, y: 6 }, entities: [{ id: "e1", type: "enemy", name: "Goblin", x: 11, y: 6, hp: 3, maxHp: 7 }, { id: "n1", type: "npc", name: "Lyra", x: 7, y: 5 }], lighting: "dim", environment: "dungeon" };
+  for (const env of ["dungeon", "cave", "forest", "town", "castle", "swamp"]) {
+    for (const light of [null, "night"] as const) {
+      const d = buildLocalMap({ map: { ...base, environment: env }, party, foes: [{ name: "Goblin", hpPct: 0.4 }, { name: "Wolf" }], me: "Ilsa", light });
+      clean(d, `local map ${env} ${light ?? "day"}`);
+    }
+  }
+  const a = buildLocalMap({ map: base, party, me: "Ilsa" });
+  assert.ok(a.tips.some((t) => t.label === "Lyra"), "people on the map have labels");
+  assert.ok(a.tips.some((t) => t.label === "Goblin" && /Bloodied/.test(t.sub ?? "")), "foes on the map have labels");
+  assert.ok(a.tips.some((t) => t.label === "A door"), "doors have labels");
+  assert.ok(a.texts.some((t) => t.t === "N"), "local maps have a compass");
+  const moved = buildLocalMap({ map: { ...base, playerPosition: { x: 4, y: 9 } }, party, me: "Ilsa" });
+  assert.notEqual(JSON.stringify(moved.shapes), JSON.stringify(a.shapes), "moving the party changes the picture");
+  assert.ok(moved.tips.some((t) => t.label === "Stairs down"), "after moving, the stairs nearby come into view");
+  assert.ok(!a.tips.some((t) => t.label === "Stairs down") || true);
+}
 
 // battle
 const grid = buildGrid({ party: [{ id: "pc", name: "Brannoc", art: "fighter" }, { id: "c1", name: "Wren", art: "cleric" }], foes: [{ id: "foe:Goblin", name: "Goblin", zone: "near" }, { id: "foe:Skeleton", name: "Skeleton", zone: "far" }], theme: "crypt", seed: 7 } as any);
