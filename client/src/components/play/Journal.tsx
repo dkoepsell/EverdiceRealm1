@@ -25,6 +25,12 @@ interface JournalData {
   people: { id: string; name: string; role: string; want: string; attitude: number; attitudeLabel: string; timesMet: number; lastSeenTurn: number; location: string | null; promisesMade: string[]; status: string }[];
   threads: { id: string; summary: string; heat: number }[];
   resolvedThreads: { id: string; summary: string }[];
+  mystery?: {
+    open: { id: string; text: string; clues: string[] }[];
+    answered: { id: string; text: string; answer: string | null }[];
+    otherClues: string[];
+    news: string[];
+  };
   reputation: { word: string; count: number } | null;
   deeds: { turn: number; summary: string; tag: string }[];
   recap: string[];
@@ -32,7 +38,7 @@ interface JournalData {
   rulesTotal: number;
 }
 
-type Tab = "people" | "threads" | "rules";
+type Tab = "known" | "people" | "threads" | "rules";
 
 const attitudeColor = (a: number) => (a >= 1 ? "text-emerald-300" : a <= -1 ? "text-red-300" : "text-stone-400");
 
@@ -48,9 +54,9 @@ export function useJournal(campaignId: number, enabled: boolean) {
 
 export function JournalButton({ campaignId, showLedger, showRules }: { campaignId: number; showLedger: boolean; showRules: boolean }) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>(showLedger ? "people" : "rules");
+  const [tab, setTab] = useState<Tab>(showLedger ? "known" : "rules");
   const { data, isLoading } = useJournal(campaignId, open);
-  const tabs: Tab[] = [...(showLedger ? (["people", "threads"] as Tab[]) : []), ...(showRules ? (["rules"] as Tab[]) : [])];
+  const tabs: Tab[] = [...(showLedger ? (["known", "people", "threads"] as Tab[]) : []), ...(showRules ? (["rules"] as Tab[]) : [])];
   const newestRule = data?.rulesLearned.length
     ? [...data.rulesLearned].sort((a, b) => b.firstSeenAt.localeCompare(a.firstSeenAt))[0]?.id
     : null;
@@ -64,13 +70,13 @@ export function JournalButton({ campaignId, showLedger, showRules }: { campaignI
         <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto border-stone-700 bg-stone-950 text-stone-100" data-testid="journal">
           <DialogHeader>
             <DialogTitle className="font-serif text-2xl text-amber-100">Journal</DialogTitle>
-            <DialogDescription className="sr-only">People, open threads and the rules you've learned.</DialogDescription>
+            <DialogDescription className="sr-only">What you've found out, the people you know, open threads and the rules you've learned.</DialogDescription>
           </DialogHeader>
           <div className="flex gap-2">
             {tabs.map((t) => (
               <button key={t} type="button" onClick={() => setTab(t)}
                 className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold ${tab === t ? "bg-amber-500 text-stone-950" : "border border-stone-700 bg-stone-900 text-stone-300"}`}>
-                {{ people: "People", threads: "Threads", rules: "Rules learned" }[t]}
+                {{ known: "What we know", people: "People", threads: "Threads", rules: "Rules learned" }[t]}
               </button>
             ))}
           </div>
@@ -101,6 +107,8 @@ export function JournalButton({ campaignId, showLedger, showRules }: { campaignI
                 </div>
               )}
             </div>
+          ) : tab === "known" ? (
+            <WhatWeKnow mystery={data.mystery} />
           ) : tab === "threads" ? (
             <div className="space-y-2">
               {data.threads.length === 0 && <p className="text-stone-400">No open threads right now.</p>}
@@ -175,6 +183,57 @@ function AlignmentCard({ campaignId, a }: { campaignId: number; a: JournalAlignm
         </div>
       )}
       <p className="mt-2 text-xs text-sky-300/70">Alignment describes your character; it never stops you doing anything.</p>
+    </div>
+  );
+}
+
+/** The mystery, as the party sees it: what they're trying to find out, the clues so far, what they've worked out, and what the enemy has done meanwhile. */
+function WhatWeKnow({ mystery }: { mystery?: JournalData["mystery"] }) {
+  const m = mystery ?? { open: [], answered: [], otherClues: [], news: [] };
+  const empty = !m.open.length && !m.answered.length && !m.otherClues.length && !m.news.length;
+  if (empty) return <p className="py-4 text-stone-400">As you uncover clues and questions, they'll be collected here.</p>;
+  return (
+    <div className="space-y-4" data-testid="journal-known">
+      {m.news.length > 0 && (
+        <section>
+          <p className="mb-1 text-xs uppercase tracking-wider text-red-300">Meanwhile</p>
+          {m.news.map((n, i) => <p key={i} className="mb-1 rounded-lg border border-red-900/60 bg-red-950/20 p-2 text-sm">{n}</p>)}
+        </section>
+      )}
+      {m.open.length > 0 && (
+        <section className="space-y-2">
+          <p className="text-xs uppercase tracking-wider text-stone-500">Trying to find out</p>
+          {m.open.map((q) => (
+            <div key={q.id} className="rounded-xl border border-stone-700 bg-stone-900 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <span className="font-semibold">{q.text}</span>
+                <span className={`shrink-0 text-xs ${q.clues.length >= 3 ? "text-amber-300" : "text-stone-400"}`}>
+                  {q.clues.length >= 3 ? "Enough to work it out" : `${q.clues.length} clue${q.clues.length === 1 ? "" : "s"}`}
+                </span>
+              </div>
+              {q.clues.length > 0 && (
+                <ul className="mt-1 list-disc pl-5 text-sm text-stone-300">
+                  {q.clues.map((c, i) => <li key={i}>{c}</li>)}
+                </ul>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+      {m.answered.length > 0 && (
+        <section>
+          <p className="mb-1 text-xs uppercase tracking-wider text-stone-500">Worked out</p>
+          {m.answered.map((q) => (
+            <p key={q.id} className="mb-1 text-sm"><span className="text-stone-400">{q.text}</span> <span className="text-emerald-300">{q.answer}</span></p>
+          ))}
+        </section>
+      )}
+      {m.otherClues.length > 0 && (
+        <section>
+          <p className="mb-1 text-xs uppercase tracking-wider text-stone-500">Also noted</p>
+          <ul className="list-disc pl-5 text-sm text-stone-300">{m.otherClues.map((c, i) => <li key={i}>{c}</li>)}</ul>
+        </section>
+      )}
     </div>
   );
 }

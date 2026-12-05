@@ -33,7 +33,7 @@ check('successful Stealth ticks nothing', filled(tickClocks(clocks, { roll: { sk
 check('loud action ticks alarm', filled(tickClocks(clocks, { choice: 'I kick down the door' }).clocks, 'alarm'), 1);
 check('lingering ticks alarm', filled(tickClocks(clocks, { choice: 'We wait here and watch' }).clocks, 'alarm'), 1);
 check('travel ticks wilderness', filled(tickClocks(clocks, { sceneType: 'Travel' }).clocks, 'wilderness_danger'), 1);
-check('villain plan every 3 scenes', [2, 3].map((n) => filled(tickClocks(clocks, { scenesInChapter: n }).clocks, 'villain_plan')), [0, 1]);
+check('villain plan every 2 scenes (living world)', [2, 3].map((n) => filled(tickClocks(clocks, { scenesInChapter: n }).clocks, 'villain_plan')), [1, 0]);
 check('unsafe rest ticks villain and wilderness', ['villain_plan', 'wilderness_danger'].map((id) => filled(tickClocks(clocks, { rest: 'unsafe' }).clocks, id)), [1, 1]);
 const wild = clocks.map((c) => (c.id === 'wilderness_danger' ? { ...c, filled: 4 } : c));
 check('safe rest resets wilderness', filled(tickClocks(wild, { rest: 'safe' }).clocks, 'wilderness_danger'), 0);

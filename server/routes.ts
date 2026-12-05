@@ -53,6 +53,8 @@ import { buildTurnPrompt } from "./play/prompt";
 import { loadLedger, saveLedger } from "./play/ledger/store";
 import { mergeLedgerUpdates } from "./play/ledger/merge";
 import { buildRecap, ledgerPromptBlock, ledgerStreamLine, selectCallbacks } from "./play/ledger/callbacks";
+import { detectStall, mysteryPromptBlock, mysteryStreamLine, rememberChoice } from "./play/ledger/mystery";
+import { villainNow } from "./play/clocks";
 import { registerLedgerRoutes } from "./play/ledger/routes";
 import { registerCombatRoutes } from "./play/combat/routes";
 import { registerSkirmishRoutes } from "./play/skirmish/routes";
@@ -18839,9 +18841,17 @@ Instead, describe environments that MATCH the campaign's actual setting and the 
       }
       const turnLesson = lessonById((campaign as any).engagementFlags?.lesson);
       if (turnLesson) promptExtras.context += `\n${lessonPromptLine(turnLesson)}\n`;
+      // Living world: notice when the player keeps circling one thing (not in a fight; companions' and known people's names don't count).
+      const turnStall = sessionStoryState.inCombat ? null : detectStall(
+        Array.isArray(sessionStoryState.recentChoices) ? sessionStoryState.recentChoices : [],
+        String(choice ?? ''),
+        [...turnCompanions.map((c) => c.name), ...(turnLedger?.cast ?? []).map((c) => c.name)],
+      );
       if (turnLedger) {
         const callbacks = selectCallbacks(turnLedger, { location: sessionStoryState.location ?? currentLocation });
         promptExtras.context += `\n${ledgerPromptBlock(turnLedger, callbacks)}\n`;
+        // The mystery moves: what the party knows, new clues each investigation, and no circling.
+        promptExtras.context += `\n${mysteryPromptBlock(turnLedger, turnStall)}\n`;
       }
       const scenesSinceCombat = sessionStoryState.scenesSinceCombat ?? 0;
       // With the beat director on, combat comes from the fiction or the player —
@@ -22328,8 +22338,13 @@ ${cachedNarrative}
           locationDanger: parseLocationDanger((storyAdvancement as any).locationDanger),
           moved: !!(mergedStoryState as any).location && !!sessionStoryState.location && (mergedStoryState as any).location !== sessionStoryState.location,
           alarmSegments: alarmSegmentsFor(turnPacing),
+          villainSegments: alarmSegmentsFor(turnPacing),
         } : {}),
+        stalled: !!turnStall,
+        villain: villainNow((campaign as any).villainModel),
       });
+      // Remember the last few choices, for noticing when the player circles.
+      (mergedStoryState as any).recentChoices = rememberChoice(sessionStoryState.recentChoices, String(choice ?? ''));
       if (turnFlags.clocks) {
         (mergedStoryState as any).clocks = p4Post.clocks;
         (mergedStoryState as any).clockTrigger = p4Post.clockTrigger;
@@ -22417,8 +22432,11 @@ ${cachedNarrative}
       }
       let ledgerMerge: ReturnType<typeof mergeLedgerUpdates> | null = null;
       if (turnLedger) {
+        // The villain's step that this scene revealed goes in the Journal's "Meanwhile".
+        const turnVillain = villainNow((campaign as any).villainModel);
         ledgerMerge = mergeLedgerUpdates(turnLedger, (storyAdvancement as any).ledgerUpdates, {
           location: (mergedStoryState as any).location ?? currentLocation,
+          news: p4.trigger?.villainStep && turnVillain ? [`${turnVillain.name}: ${p4.trigger.villainStep}`] : [],
         });
       }
       // Companions spec: the player's deed this scene moves each companion's approval.
@@ -24480,6 +24498,16 @@ Choices should include 4 options with at least 2 requiring dice rolls.
           doctrineUpdates.villainModel = r2VillainModel;
           doctrineChanged = true;
         }
+        // Living world: the villain's clock filled and this scene showed their next step, so the plan moves on
+        // (unless the model already moved it this turn).
+        if (p4.trigger?.villainStep && r2VillainModel && typeof storyAdvancement.villainUpdate?.newStep !== 'number') {
+          const steps = Array.isArray(r2VillainModel.planStructure) ? r2VillainModel.planStructure.length : 0;
+          if (steps > 0) {
+            r2VillainModel.currentStep = Math.min(steps - 1, (Number(r2VillainModel.currentStep) || 0) + 1);
+            doctrineUpdates.villainModel = r2VillainModel;
+            doctrineChanged = true;
+          }
+        }
         
         if (storyAdvancement.trackingUpdates) {
           const tu = storyAdvancement.trackingUpdates;
@@ -25370,7 +25398,13 @@ Respond with JSON:
       const streamLedgerLine = resolveFlags(campaign).ledger
         ? await (async () => {
             const lg = await loadLedger(campaignId, campaign as any);
-            return ledgerStreamLine(lg, selectCallbacks(lg, { location: storyState.location ?? currentLocation }));
+            // Same stall the structured pass sees (it reads the same storyState).
+            const stall = storyState.inCombat ? null : detectStall(
+              Array.isArray(storyState.recentChoices) ? storyState.recentChoices : [],
+              String(choice ?? ''),
+              [...streamCompanions.map((c) => c.name), ...lg.cast.map((c) => c.name)],
+            );
+            return [ledgerStreamLine(lg, selectCallbacks(lg, { location: storyState.location ?? currentLocation })), mysteryStreamLine(lg, stall)].filter(Boolean).join('\n');
           })()
         : '';
       const inCombat = storyState.inCombat || false;

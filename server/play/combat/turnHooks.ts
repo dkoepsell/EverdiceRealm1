@@ -6,7 +6,7 @@
  */
 import type { EngagementFlags } from "@shared/engagementFlags";
 import {
-  type Clock, clockNearFull, clocksPromptLine, fireFullClock, parseClocks, tickClocks,
+  type Clock, type VillainNow, clockNearFull, clocksPromptLine, fireFullClock, parseClocks, tickClocks, villainNow,
 } from "../clocks";
 import {
   type EncounterState, assignObjective, checkMorale, evaluateEncounter, looksLikeEscape, objectivePromptLine,
@@ -16,7 +16,7 @@ import type { ClassCombatState } from "./classTurn";
 export interface PreTurn {
   clocks: Clock[];
   /** A clock that filled last turn and fires now. */
-  trigger: { beat: "combat" | "pressure"; directive: string; clockName: string } | null;
+  trigger: { beat: "combat" | "pressure"; directive: string; clockName: string; villainStep?: string } | null;
   encounter: EncounterState | null;
   promptLine: string;
   nearFull: boolean;
@@ -30,7 +30,7 @@ export function preTurn(flags: EngagementFlags, state: any, campaign: any): PreT
   const pressure = Array.isArray(campaign?.pressureMeters) ? campaign.pressureMeters[0] : null;
   const clocks = parseClocks(state?.clocks, { pressureName: pressure?.name ?? null, villainGoal: campaign?.villainModel?.goal ?? null });
   const trigger = state?.clockTrigger && typeof state.clockTrigger.directive === "string" ? state.clockTrigger : null;
-  const lines = [clocksPromptLine(clocks), trigger?.directive ?? "", objectivePromptLine(state?.inCombat ? encounter : null)];
+  const lines = [clocksPromptLine(clocks, villainNow(campaign?.villainModel)), trigger?.directive ?? "", objectivePromptLine(state?.inCombat ? encounter : null)];
   return { clocks, trigger, encounter, promptLine: lines.filter(Boolean).join("\n"), nearFull: clockNearFull(clocks) };
 }
 
@@ -107,7 +107,7 @@ export function midTurn(
 
 export interface PostTurn {
   clocks: Clock[];
-  clockTrigger: { beat: "combat" | "pressure"; directive: string; clockName: string } | null;
+  clockTrigger: { beat: "combat" | "pressure"; directive: string; clockName: string; villainStep?: string } | null;
   ticks: { id: string; by: number; why: string }[];
   classCombat: ClassCombatState | undefined;
 }
@@ -120,6 +120,7 @@ export function postTurn(
   s: {
     sceneType?: string | null; choice?: string | null; roll?: any; scenesInChapter?: number; inCombat: boolean;
     locationDanger?: "safe" | "uneasy" | "hostile" | null; moved?: boolean; alarmSegments?: 4 | 6 | 8;
+    villainSegments?: 4 | 6 | 8; stalled?: boolean; villain?: VillainNow | null;
   },
 ): PostTurn {
   const cc: ClassCombatState | undefined = state?.classCombat
@@ -127,10 +128,12 @@ export function postTurn(
     : undefined;
   if (!flags.clocks) return { clocks: [], clockTrigger: null, ticks: [], classCombat: cc };
   const ticked = tickClocks(pre.clocks, { ...s });
-  const fired = fireFullClock(ticked.clocks);
+  const fired = fireFullClock(ticked.clocks, s.villain);
   return {
     clocks: fired.clocks,
-    clockTrigger: fired.trigger ? { beat: fired.trigger.beat, directive: fired.trigger.directive, clockName: fired.trigger.clock.name } : null,
+    clockTrigger: fired.trigger
+      ? { beat: fired.trigger.beat, directive: fired.trigger.directive, clockName: fired.trigger.clock.name, ...(fired.trigger.villainStep ? { villainStep: fired.trigger.villainStep } : {}) }
+      : null,
     ticks: ticked.ticks,
     classCombat: cc,
   };

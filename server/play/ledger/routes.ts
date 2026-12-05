@@ -57,6 +57,15 @@ export function registerLedgerRoutes(app: Express) {
           .map((c) => ({ ...c, attitudeLabel: attitudeLabel(c.attitude), secrets: undefined })),
         threads: ledger.threads.filter((t) => t.status === "open").sort((a, b) => b.heat - a.heat),
         resolvedThreads: ledger.threads.filter((t) => t.status === "resolved").slice(-5),
+        // The mystery (living-world spec): questions with their clues, answers, and what the enemy did meanwhile.
+        mystery: {
+          open: ledger.questions.filter((q) => q.status === "open").map((q) => ({
+            id: q.id, text: q.text, clues: ledger.clues.filter((c) => c.questionId === q.id).map((c) => c.text),
+          })),
+          answered: ledger.questions.filter((q) => q.status === "answered").slice(-6).reverse().map((q) => ({ id: q.id, text: q.text, answer: q.answer })),
+          otherClues: ledger.clues.filter((c) => !c.questionId).slice(-6).reverse().map((c) => c.text),
+          news: [...ledger.news].reverse().slice(0, 6).map((n) => n.text),
+        },
         reputation: reputationOf(ledger.deeds),
         deeds: ledger.deeds.slice(-10),
         itemsOfNote: ledger.itemsOfNote,
