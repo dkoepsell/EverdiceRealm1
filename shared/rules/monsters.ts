@@ -157,6 +157,9 @@ export const THEME_ROSTERS: Record<string, string[]> = {
   orc: ["orc", "worg"],
   cult: ["cultist", "bandit_captain"],
   town_watch: ["guard", "veteran"],
+  // A villain's or faction's own people (story foes): hired muscle, lookouts and a lieutenant.
+  agents: ["thug", "scout", "bandit_captain"],
+  house_guard: ["guard", "thug", "veteran"],
   forest_beasts: ["giant_wolf_spider", "boar", "black_bear", "brown_bear", "giant_poisonous_snake"],
   sewer: ["giant_rat", "thug"],
   restless_dead: ["skeleton", "zombie", "shadow", "ghoul", "specter", "ghast", "wight"],

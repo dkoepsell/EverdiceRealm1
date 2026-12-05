@@ -15,6 +15,7 @@ import { type Beat, type DirectorState } from "./beats";
 import {
   type HazardOutcome, type HazardPlan, type SkirmishPlan, hazardPromptLine, planHazard, planSkirmish, resolveHazard, skirmishPromptLine,
 } from "./danger";
+import type { Foe } from "./foes";
 
 /** A small deterministic PRNG (mulberry32) seeded from a string. */
 export function seededRng(key: string): () => number {
@@ -33,6 +34,23 @@ export function seededRng(key: string): () => number {
   };
 }
 
+/** The text a scene's terrain is read from when the location name doesn't say: the session title and the last of its narrative. */
+export function sceneTextFor(title: unknown, narrative: unknown): string {
+  return `${String(title ?? "")} ${String(narrative ?? "").slice(-400)}`.trim();
+}
+
+/** The campaign's setting, as a last resort for terrain. */
+export function settingTextFor(campaign: { title?: unknown; description?: unknown; mainHook?: unknown } | null | undefined): string {
+  return `${String(campaign?.description ?? "")} ${String(campaign?.mainHook ?? "")}`.trim();
+}
+
+/** Remember the last few fights' battlefield features, so the next one is different. */
+export function rememberFeatures(prev: unknown, field: unknown): string[] {
+  const old = Array.isArray(prev) ? prev.map(String) : [];
+  const ids = Array.isArray(field) ? field.map((f: any) => String(f?.id ?? "")).filter(Boolean) : [];
+  return [...old, ...ids].slice(-8);
+}
+
 export interface PlanContext {
   campaignId: number;
   chapter: number;
@@ -42,6 +60,13 @@ export interface PlanContext {
   partySize: number;
   pacing: Pacing;
   locationText?: string | null;
+  /** The scene's text (recent narrative, title) and the campaign's setting, for terrain when the location name is a bare map label. */
+  sceneText?: string | null;
+  settingText?: string | null;
+  /** The campaign's villain and hostile factions (story foes). */
+  foes?: readonly Foe[];
+  /** Battlefield feature ids from recent fights. */
+  recentFeatures?: readonly string[];
   climax?: boolean;
 }
 
@@ -49,10 +74,13 @@ export interface PlanContext {
 export function planFor(beat: Beat, ctx: PlanContext, salt = ""): SkirmishPlan | HazardPlan | null {
   const rng = seededRng(`${ctx.campaignId}:${ctx.chapter}:${ctx.sceneIndex}:${beat}:${salt}`);
   if (beat === "skirmish") {
-    return planSkirmish({ level: ctx.level, partySize: ctx.partySize, pacing: ctx.pacing, locationText: ctx.locationText, climax: ctx.climax, rng });
+    return planSkirmish({
+      level: ctx.level, partySize: ctx.partySize, pacing: ctx.pacing, locationText: ctx.locationText,
+      sceneTexts: [ctx.sceneText, ctx.settingText], foes: ctx.foes, avoidFeatures: ctx.recentFeatures, climax: ctx.climax, rng,
+    });
   }
   if (beat === "hazard") {
-    return planHazard({ level: ctx.level, pacing: ctx.pacing, locationText: ctx.locationText, rng });
+    return planHazard({ level: ctx.level, pacing: ctx.pacing, locationText: ctx.locationText, sceneTexts: [ctx.sceneText, ctx.settingText], rng });
   }
   return null;
 }

@@ -15,17 +15,20 @@
 import { PACING_PROFILES, type Pacing } from "@shared/engagementFlags";
 import type { AbilityName } from "@shared/rules/abilities";
 import { type BattlefieldFeature, pickBattlefield } from "@shared/rules/battlefield";
+import { type Foe, FOE_THEMES, foePromptLine, pickFoe } from "./foes";
 import { MONSTERS, THEME_ROSTERS, adjustedXp, buildEncounter, xpThresholds, type MonsterStats } from "@shared/rules/monsters";
 
 type Rng = () => number;
 
 // ── Where are we? ────────────────────────────────────────────────────────────
 
-export type Terrain = "crypt" | "cave" | "forest" | "swamp" | "coast" | "desert" | "mountain" | "snow" | "town" | "ruin" | "road";
+export type Terrain = "crypt" | "underground" | "cave" | "forest" | "swamp" | "coast" | "desert" | "mountain" | "snow" | "town" | "ruin" | "road";
 
 const TERRAIN_WORDS: [Terrain, RegExp][] = [
   ["crypt", /\b(crypt|tomb|grave|catacomb|barrow|ossuary|mausoleum|necropolis|haunted)\b/i],
-  ["cave", /\b(cave|cavern|underdark|tunnel|mine|grotto|burrow)\b/i],
+  // Under a town: cellars, sewers, archives, service tunnels and secret passages.
+  ["underground", /\b(sewers?|cellars?|undercroft|cisterns?|storerooms?|archives?|basements?|crawlspace|passages?|passageways?|maintenance|drains?|tunnels?)\b/i],
+  ["cave", /\b(cave|cavern|underdark|mine|grotto|burrow)\b/i],
   ["swamp", /\b(swamp|marsh|bog|fen|mire|bayou)\b/i],
   ["coast", /\b(coast|sea|shore|reef|harbou?r|beach|dock|pier|cove|lighthouse)\b/i],
   ["desert", /\b(desert|dune|sand|oasis|badlands|wastes?)\b/i],
@@ -37,15 +40,41 @@ const TERRAIN_WORDS: [Terrain, RegExp][] = [
   ["road", /\b(road|trail|path|bridge|crossing|camp|caravan)\b/i],
 ];
 
-export function terrainFor(text: string | null | undefined): Terrain {
-  const t = String(text ?? "");
+/** Map labels like "The Unwanted Succession - Level 4" say nothing about the place: drop the level part. */
+function placeText(text: string | null | undefined): string {
+  return String(text ?? "").replace(/\s*[-:]\s*level\s*\d+\s*$/i, "");
+}
+
+function matchTerrain(text: string | null | undefined): Terrain | null {
+  const t = placeText(text);
+  if (!t.trim()) return null;
   for (const [terrain, re] of TERRAIN_WORDS) if (re.test(t)) return terrain;
+  return null;
+}
+
+export function terrainFor(text: string | null | undefined): Terrain {
+  return matchTerrain(text) ?? "road";
+}
+
+/**
+ * Where the scene really is: the location name first, then the scene's own
+ * text, then the campaign's setting. Only falls back to the road when none of
+ * them says anything. (The location is often a map label with no place word
+ * in it, which used to put every fight under a city on a road, with a wagon,
+ * barrels and a campfire.)
+ */
+export function terrainForScene(...texts: (string | null | undefined)[]): Terrain {
+  for (const t of texts) {
+    const hit = matchTerrain(t);
+    if (hit) return hit;
+  }
   return "road";
 }
 
 /** Rosters that fit each terrain, most fitting first (keys of THEME_ROSTERS). */
 const TERRAIN_THEMES: Record<Terrain, string[]> = {
   crypt: ["restless_dead", "undead", "skeleton_guardian", "haunted_keep"],
+  underground: ["sewer", "cult", "bandit", "goblinoid", "kobold"],
   cave: ["goblinoid", "kobold", "darkmantle", "cave_fisher", "ettercap", "orc"],
   forest: ["wolf_pack", "forest_beasts", "goblinoid", "ettercap", "owlbear", "bandit", "orc"],
   swamp: ["marsh", "lizardfolk", "green_hag", "restless_dead"],
@@ -82,6 +111,8 @@ export interface SkirmishPlan {
   note: string;
   /** Cover, hazards and things to use in this fight (danger spec 4.2). */
   battlefield: BattlefieldFeature[];
+  /** Whose people these are, when the story sent them (story foes). */
+  foe?: Foe;
 }
 
 function pickDifficulty(pacing: Pacing, rng: Rng, climax: boolean): "easy" | "medium" | "hard" {
@@ -104,17 +135,26 @@ export function planSkirmish(opts: {
   partySize?: number;
   pacing: Pacing;
   locationText?: string | null;
+  /** The scene's text and the campaign's setting, read when the location name doesn't say where we are. */
+  sceneTexts?: (string | null | undefined)[];
+  /** The campaign's villain and hostile factions (story foes). */
+  foes?: readonly Foe[];
+  /** Battlefield feature ids from recent fights, to avoid repeating them. */
+  avoidFeatures?: readonly string[];
   climax?: boolean;
   rng?: Rng;
 }): SkirmishPlan {
   const rng = opts.rng ?? Math.random;
   const level = Math.max(1, Math.floor(opts.level || 1));
   const partySize = Math.max(1, Math.floor(opts.partySize || 1));
-  const terrain = terrainFor(opts.locationText);
+  const terrain = terrainForScene(opts.locationText, ...(opts.sceneTexts ?? []));
+  // The story's own people come for the party most of the time, when it has any.
+  const foe = pickFoe(opts.foes ?? [], terrain, rng);
+  const foeTheme = foe && themeFits(FOE_THEMES[foe.kind], level, partySize) ? FOE_THEMES[foe.kind] : null;
   const fitting = TERRAIN_THEMES[terrain].filter((t) => themeFits(t, level, partySize));
   const pool = fitting.length ? fitting : ["bandit"];
   // Favour the first (most fitting) themes, but keep some surprise.
-  const theme = rng() < 0.6 ? pool[0] : pool[Math.floor(rng() * pool.length)];
+  const theme = foeTheme ?? (rng() < 0.6 ? pool[0] : pool[Math.floor(rng() * pool.length)]);
   const difficulty = pickDifficulty(opts.pacing, rng, !!opts.climax);
   const built = buildEncounter(theme, level, difficulty, rng, partySize);
   const counts: Record<string, number> = {};
@@ -122,7 +162,8 @@ export function planSkirmish(opts: {
   const seen: Record<string, number> = {};
   const combatants = built.monsters.map((m) => {
     seen[m.key] = (seen[m.key] ?? 0) + 1;
-    const name = counts[m.key] > 1 ? `${m.name} ${seen[m.key]}` : m.name;
+    const base = foeTheme && foe ? `${foe.label} ${m.name}` : m.name;
+    const name = counts[m.key] > 1 ? `${base} ${seen[m.key]}` : base;
     const first = m.attacks[0];
     return {
       key: m.key,
@@ -136,8 +177,8 @@ export function planSkirmish(opts: {
       cr: m.cr,
     };
   });
-  const battlefield = pickBattlefield(terrain, level, rng);
-  return { kind: "skirmish", theme, terrain, difficulty, combatants, note: built.note, battlefield };
+  const battlefield = pickBattlefield(terrain, level, rng, opts.avoidFeatures ?? []);
+  return { kind: "skirmish", theme, terrain, difficulty, combatants, note: built.note, battlefield, ...(foeTheme && foe ? { foe } : {}) };
 }
 
 /** Combatant entries in the shape storyState.combatants uses. */
@@ -180,7 +221,8 @@ export function skirmishPromptLine(plan: SkirmishPlan): string {
   const field = Array.isArray(plan.battlefield) && plan.battlefield.length
     ? ` The place holds: ${plan.battlefield.map((f) => f.name.toLowerCase()).join(", ")}. Describe them in the scene so the player can use them.`
     : "";
-  return `DANGER THIS SCENE (decided by the game): a fight breaks out. The enemies are exactly: ${list}.${field} Make their arrival fit this place and the story so far (an ambush, a patrol, something that was hunting the party, the consequence of an earlier choice). The game starts combat with these enemies and their real stats: set "inCombat": true and list them in "combatants" by these exact names. Do not add other enemies and do not resolve the fight; end the scene with the enemies closing in and offer 2-4 tactical choices.`;
+  const who = plan.foe ? ` ${foePromptLine(plan.foe)}` : "";
+  return `DANGER THIS SCENE (decided by the game): a fight breaks out. The enemies are exactly: ${list}.${field}${who} Make their arrival fit this place and the story so far (an ambush, a patrol, something that was hunting the party, the consequence of an earlier choice). The game starts combat with these enemies and their real stats: set "inCombat": true and list them in "combatants" by these exact names. Do not add other enemies and do not resolve the fight; end the scene with the enemies closing in and offer 2-4 tactical choices.`;
 }
 
 // ── Hazard ───────────────────────────────────────────────────────────────────
@@ -203,14 +245,14 @@ interface HazardDef {
 }
 
 const HAZARDS: HazardDef[] = [
-  { id: "pit", name: "Hidden pit", terrains: ["ruin", "cave", "crypt"], trap: true, ability: "dexterity", damageType: "bludgeoning", halfOnSuccess: false, setup: "a section of floor gives way over a pit", saveChoice: "Throw yourself clear of the falling floor" },
-  { id: "needle", name: "Poison needle", terrains: ["ruin", "crypt", "town"], trap: true, ability: "constitution", damageType: "poison", halfOnSuccess: true, setup: "a needle springs from a lock or handle the character is touching", saveChoice: "Grit your teeth and fight off the poison" },
+  { id: "pit", name: "Hidden pit", terrains: ["ruin", "cave", "crypt", "underground"], trap: true, ability: "dexterity", damageType: "bludgeoning", halfOnSuccess: false, setup: "a section of floor gives way over a pit", saveChoice: "Throw yourself clear of the falling floor" },
+  { id: "needle", name: "Poison needle", terrains: ["ruin", "crypt", "town", "underground"], trap: true, ability: "constitution", damageType: "poison", halfOnSuccess: true, setup: "a needle springs from a lock or handle the character is touching", saveChoice: "Grit your teeth and fight off the poison" },
   { id: "blade", name: "Swinging blade", terrains: ["ruin", "crypt"], trap: true, ability: "dexterity", damageType: "slashing", halfOnSuccess: true, setup: "a pressure plate clicks and a blade scythes out of the wall", saveChoice: "Duck under the swinging blade" },
   { id: "glyph", name: "Fire glyph", terrains: ["ruin", "crypt"], trap: true, ability: "dexterity", damageType: "fire", halfOnSuccess: true, setup: "a carved rune on the floor flares as someone steps on it", saveChoice: "Dive away from the flaring rune" },
-  { id: "ceiling", name: "Collapsing ceiling", terrains: ["ruin", "cave", "crypt"], trap: false, ability: "dexterity", damageType: "bludgeoning", halfOnSuccess: true, setup: "the ceiling groans and stone starts to fall", saveChoice: "Sprint out from under the falling stone" },
-  { id: "gas", name: "Poison gas", terrains: ["cave", "crypt", "swamp"], trap: false, ability: "constitution", damageType: "poison", halfOnSuccess: true, setup: "a pocket of foul gas bursts up around the party", saveChoice: "Hold your breath and push through the gas" },
+  { id: "ceiling", name: "Collapsing ceiling", terrains: ["ruin", "cave", "crypt", "underground"], trap: false, ability: "dexterity", damageType: "bludgeoning", halfOnSuccess: true, setup: "the ceiling groans and stone starts to fall", saveChoice: "Sprint out from under the falling stone" },
+  { id: "gas", name: "Poison gas", terrains: ["cave", "crypt", "swamp", "underground"], trap: false, ability: "constitution", damageType: "poison", halfOnSuccess: true, setup: "a pocket of foul gas bursts up around the party", saveChoice: "Hold your breath and push through the gas" },
   { id: "rockslide", name: "Rockslide", terrains: ["mountain", "road", "cave"], trap: false, ability: "dexterity", damageType: "bludgeoning", halfOnSuccess: true, setup: "rocks break loose from the slope above and come crashing down", saveChoice: "Leap aside as the rocks come down" },
-  { id: "current", name: "Strong current", terrains: ["coast", "swamp", "forest", "road"], trap: false, ability: "strength", damageType: "bludgeoning", halfOnSuccess: false, setup: "the water crossing is deeper and faster than it looked and it drags at the party", saveChoice: "Fight the current and keep your footing" },
+  { id: "current", name: "Strong current", terrains: ["coast", "swamp", "forest", "road", "underground"], trap: false, ability: "strength", damageType: "bludgeoning", halfOnSuccess: false, setup: "the water crossing is deeper and faster than it looked and it drags at the party", saveChoice: "Fight the current and keep your footing" },
   { id: "ice", name: "Thin ice", terrains: ["snow"], trap: false, ability: "dexterity", damageType: "cold", halfOnSuccess: false, setup: "the ice cracks underfoot", saveChoice: "Throw your weight flat before the ice gives way" },
   { id: "quicksand", name: "Sinking mire", terrains: ["swamp", "desert"], trap: false, ability: "strength", damageType: "bludgeoning", halfOnSuccess: false, setup: "the ground turns to sucking mud and the character sinks to the knees", saveChoice: "Haul yourself free of the mire" },
   { id: "lightning", name: "Lightning storm", terrains: ["mountain", "coast", "desert", "road"], trap: false, ability: "dexterity", damageType: "lightning", halfOnSuccess: true, setup: "a storm breaks overhead and lightning starts hitting the high ground", saveChoice: "Get low and away from the strike" },
@@ -248,9 +290,9 @@ export function hazardNumbers(level: number, severity: Severity, rng: Rng = Math
   return { dc, damage: dice };
 }
 
-export function planHazard(opts: { level: number; pacing: Pacing; locationText?: string | null; rng?: Rng }): HazardPlan {
+export function planHazard(opts: { level: number; pacing: Pacing; locationText?: string | null; sceneTexts?: (string | null | undefined)[]; rng?: Rng }): HazardPlan {
   const rng = opts.rng ?? Math.random;
-  const terrain = terrainFor(opts.locationText);
+  const terrain = terrainForScene(opts.locationText, ...(opts.sceneTexts ?? []));
   const fitting = HAZARDS.filter((h) => h.terrains === "any" || h.terrains.includes(terrain));
   const pool = fitting.length ? fitting : HAZARDS.filter((h) => !h.trap);
   const def = pool[Math.floor(rng() * pool.length)];
