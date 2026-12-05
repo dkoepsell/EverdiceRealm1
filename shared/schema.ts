@@ -600,6 +600,10 @@ export const campaignNpcs = pgTable("campaign_npcs", {
   consumables: jsonb("consumables").default([]), // Consumable items (potions, scrolls) held by this NPC
   deathSaveSuccesses: integer("death_save_successes").default(0),
   deathSaveFailures: integer("death_save_failures").default(0),
+  // Companion level in this campaign (sidekicks level with the party; null = the NPC's base level)
+  level: integer("level"),
+  // Hit Dice left to spend on a short rest (null = all of them, i.e. equal to level)
+  hitDiceRemaining: integer("hit_dice_remaining"),
   // Override NPC default behavior
   customBehaviorRules: jsonb("custom_behavior_rules").default({}),
   controlledBy: integer("controlled_by"), // User ID of player who controls this NPC, null = AI controlled

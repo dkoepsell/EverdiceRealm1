@@ -108,20 +108,34 @@ function pickTarget(role: Role, party: Combatant[], tactics: EnemyTactics, dice:
   const up = party.filter((p) => p.status === "conscious" && p.currentHp > 0);
   const byLowHp = [...up].sort((a, b) => a.currentHp / a.maxHp - b.currentHp / b.maxHp || a.armorClass - b.armorClass);
   const byLowAc = [...up].sort((a, b) => a.armorClass - b.armorClass || a.currentHp - b.currentHp);
+  // Companions and allies are in the fight as much as the players are. Brutes and
+  // leaders used to prefer `type === "player"` outright (and a brute then never let
+  // go), so an NPC companion was almost never attacked and never lost a hit point.
+  const anyone = () => (up.length > 1 ? up[Math.floor((dice.d(up.length * 10) - 1) / 10)] : up[0]) ?? up[0];
   switch (role) {
     case "brute": {
       const last = up.find((p) => p.name === tactics.lastTarget);
-      return last ?? up.find((p) => p.type === "player") ?? up[0];
+      return last ?? anyone();
     }
     case "skirmisher":
       return byLowHp[0];
     case "artillery":
       return byLowAc[0];
-    case "leader":
-      return up.find((p) => p.name === leadName) ?? up.find((p) => p.type === "player") ?? up[0];
+    case "leader": {
+      // "Biggest threat": whoever hits hardest (attack bonus + average damage).
+      // Ties go to the acting player.
+      const threat = (p: Combatant) => p.attackBonus + avgDamage(p.damageRoll);
+      return [...up].sort((a, b) => threat(b) - threat(a) || Number(b.name === leadName) - Number(a.name === leadName))[0];
+    }
     default:
-      return up[Math.floor((dice.d(up.length * 10) - 1) / 10)] ?? up[0];
+      return anyone();
   }
+}
+
+function avgDamage(expr: string | undefined): number {
+  const m = (expr ?? "").replace(/\s/g, "").match(/^(\d+)d(\d+)([+-]\d+)?$/);
+  if (!m) return Number(expr) || 0;
+  return parseInt(m[1]) * (parseInt(m[2]) + 1) / 2 + (m[3] ? parseInt(m[3]) : 0);
 }
 
 function roll(expr: string, dice: Dice, crit = false): DamageRollResult {

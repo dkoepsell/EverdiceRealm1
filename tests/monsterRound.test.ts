@@ -52,6 +52,23 @@ check("hell hounds are controllers", roleOf(MONSTERS.hell_hound, "Hell Hound") =
 check("captains lead", roleOf(MONSTERS.bandit_captain, "Bandit Captain") === "leader");
 check("54+ monsters in the roster", Object.keys(MONSTERS).length >= 54, String(Object.keys(MONSTERS).length));
 
+console.log("\nCompanions are targets too");
+{
+  // A brute with no grudge picks among everyone standing, companions included.
+  const party = [pc("Thessaly", 30, 14), pc("Aldric", 30, 14, "companion")];
+  const hitAldric = processMonsterRound([enemy("Ogre")], party, { dice: seq(20, 15, 4), leadName: "Thessaly" });
+  check("a brute can open on a companion", hitAldric.logs[0]?.target === "Aldric", hitAldric.logs.map((l) => l.target).join(","));
+  const dmg = hitAldric.partyDamageDealt.find((d) => d.name === "Aldric");
+  check("the companion's damage is reported for write-back", !!dmg && dmg.isCompanion === true && dmg.damageTaken > 0 && dmg.newHp < 30, JSON.stringify(dmg));
+  // Once engaged, a brute stays on that companion.
+  const stays = processMonsterRound([enemy("Ogre", { tactics: { lastTarget: "Aldric" } })], party, { dice: always(15), leadName: "Thessaly" });
+  check("a brute stays on the companion it is fighting", stays.logs[0]?.target === "Aldric", stays.logs.map((l) => l.target).join(","));
+  // A leader goes for the hardest hitter, even if that's a companion.
+  const brute = { ...pc("Grog", 30, 14, "companion"), attackBonus: 7, damageRoll: "2d6+4" };
+  const led = processMonsterRound([enemy("Bandit Captain")], [pc("Thessaly", 30, 14), brute], { dice: always(15), leadName: "Thessaly" });
+  check("a leader targets the biggest threat, companion or not", led.logs.every((l) => l.target === "Grog"), led.logs.map((l) => l.target).join(","));
+}
+
 console.log("\nMultiattack and targeting");
 {
   const party = [pc("Thessaly", 30, 14), pc("Aldric", 8, 18, "companion")];

@@ -178,6 +178,8 @@ export interface Combatant {
   conditions?: string[]; // active condition names (lowercase), e.g. ["poisoned", "prone"]
   /** A companion played by a friend can be told whom to attack (companions spec). */
   preferredTarget?: string;
+  /** Extra Attack: how many weapon attacks the Attack action makes (default 1). */
+  attacksPerRound?: number;
 }
 
 export interface AttackRollResult {
@@ -533,14 +535,19 @@ export function processCompanionAttacks(
   }
   
   // Each active companion attacks a random enemy
-  for (const companion of activeCompanions) {
+  // Extra Attack: a companion swings once per attack, staying on its target while it stands.
+  const swings = activeCompanions.flatMap(c => Array.from({ length: Math.max(1, c.attacksPerRound ?? 1) }, () => c));
+  const lastTarget = new Map<string, number>();
+  for (const companion of swings) {
     // Select a random target from active enemies (refresh active list each iteration)
     const currentActiveEnemies = updatedEnemies.filter(e => e.status === 'conscious' && e.currentHp > 0);
     if (currentActiveEnemies.length === 0) break;
     
     const targetIndex = Math.floor(Math.random() * currentActiveEnemies.length);
     const ordered = companion.preferredTarget ? currentActiveEnemies.find((e) => e.name === companion.preferredTarget) : undefined;
-    const target = ordered ?? currentActiveEnemies[targetIndex];
+    const stayOn = currentActiveEnemies.find((e) => e.id === lastTarget.get(companion.name));
+    const target = ordered ?? stayOn ?? currentActiveEnemies[targetIndex];
+    lastTarget.set(companion.name, target.id);
     const enemyIndex = updatedEnemies.findIndex(e => e.id === target.id);
     
     // Make the attack roll
