@@ -45,7 +45,9 @@ import { monsterSpatial, newRound, partyIdsByName, partyTokenId, writeZones } fr
 import { registerTableRoutes } from "./play/table/routes";
 import { registerCompanionRoutes } from "./play/companions/routes";
 import { fastRoundAdvancement, fastRoundNarrative, isFastRound } from "./play/combat/fastRound";
-import { applyDeed, combatBark, intentsPromptLine, parseBonds, parseIntents, partyPromptBlock, partyStreamLine, pickMoment } from "./play/companions/companions";
+import { applyDeed, classFromNpc, combatBark, intentsPromptLine, parseBonds, parseIntents, partyPromptBlock, partyStreamLine, pickMoment } from "./play/companions/companions";
+import { attackProfile, companionLevel, deathSave, heal as healCompanion, levelUpdates, longRest as companionLongRest, shortRest as companionShortRest, takeDamage as damageCompanion, tendAfterCombat, vitalsColumns, vitalsOf } from "./play/companions/companionRules";
+import { getSkillModifier as skillModifierFor } from "../shared/rules/skills";
 import { applyDepartures, loadCompanions, syncCompanionsToLedger } from "./play/companions/load";
 import { saveModifier, savingThrowAbility } from "@shared/rules/checks";
 import { recordRulesFired } from "./play/rules/rulesSeen";
@@ -3028,27 +3030,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
           if (cn.role === 'companion' || cn.role === 'ally') {
             const npc = await storage.getNpc(cn.npcId);
             if (!npc) continue;
-            const currentHp = cn.currentHp ?? npc.hitPoints ?? 0;
-            const maxHp = cn.maxHp ?? npc.maxHitPoints ?? 10;
-            const status = cn.status || 'conscious';
-            
-            // Skip dead/unconscious NPCs
-            if (status === 'dead' || status === 'unconscious') continue;
-            
-            const npcHealAmount = Math.max(1, Math.floor(maxHp * 0.25));
-            const npcNewHp = Math.min(maxHp, currentHp + npcHealAmount);
-            const npcActualHeal = npcNewHp - currentHp;
-            
-            if (npcActualHeal > 0) {
-              await storage.updateCampaignNpc(cn.id, { currentHp: npcNewHp });
-              companionResults.push({ name: npc.name, healed: npcActualHeal });
+            // 5e short rest: the companion spends Hit Dice (die + Con each) until healed.
+            const level = cn.level ?? npc.level ?? 1;
+            // Still dying from the last fight? Someone tends to them before anyone rests.
+            let vitals = vitalsOf(npc, cn);
+            if (vitals.status === 'unconscious') vitals = tendAfterCombat(vitals, skillModifierFor(character, 'medicine').modifier, character.name, undefined, npc.name).vitals;
+            const rest = companionShortRest(vitals, cn.hitDiceRemaining ?? level, classFromNpc(npc), npc.constitution);
+            if (!rest.note) {
+              if (vitals.status === 'dead') await storage.updateCampaignNpc(cn.id, vitalsColumns(vitals));
+              continue; // dead: no benefit
             }
+            await storage.updateCampaignNpc(cn.id, { ...vitalsColumns(rest.vitals), hitDiceRemaining: rest.hitDiceRemaining });
+            if (rest.healed > 0) companionResults.push({ name: npc.name, healed: rest.healed, detail: rest.note });
           }
         }
       }
       
       const companionMsg = companionResults.length > 0 
-        ? ` Companions also rested: ${companionResults.map(c => `${c.name} +${c.healed} HP`).join(', ')}.`
+        ? ` Companions also rested: ${companionResults.map(c => `${c.name} ${c.detail ?? `+${c.healed} HP`}`).join('; ')}.`
         : '';
       
       const shortRestClockTicks = campaignId ? await tickClocksForRest(Number(campaignId), "short", req.body?.safe !== false) : [];
@@ -3104,17 +3103,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
           if (cn.role === 'companion' || cn.role === 'ally') {
             const npc = await storage.getNpc(cn.npcId);
             if (!npc) continue;
-            const currentHp = cn.currentHp ?? npc.hitPoints ?? 0;
-            const maxHp = cn.maxHp ?? npc.maxHitPoints ?? 10;
-            const npcActualHeal = maxHp - currentHp;
-            
-            if (npcActualHeal > 0 || cn.status !== 'conscious') {
-              await storage.updateCampaignNpc(cn.id, { 
-                currentHp: maxHp, 
-                status: 'conscious' 
-              });
-              companionResults.push({ name: npc.name, healed: npcActualHeal });
+            // 5e long rest: full HP and half their Hit Dice back. The dead stay dead,
+            // and a creature still dying (never stabilized) gets no benefit.
+            const level = cn.level ?? npc.level ?? 1;
+            // Still dying from the last fight? Someone tends to them before anyone rests.
+            let vitals = vitalsOf(npc, cn);
+            if (vitals.status === 'unconscious') vitals = tendAfterCombat(vitals, skillModifierFor(character, 'medicine').modifier, character.name, undefined, npc.name).vitals;
+            const rest = companionLongRest(vitals, cn.hitDiceRemaining ?? level, level);
+            if (!rest.note) {
+              if (vitals.status === 'dead') await storage.updateCampaignNpc(cn.id, vitalsColumns(vitals));
+              continue;
             }
+            await storage.updateCampaignNpc(cn.id, { ...vitalsColumns(rest.vitals), hitDiceRemaining: rest.hitDiceRemaining });
+            companionResults.push({ name: npc.name, healed: rest.healed });
           }
         }
       }
@@ -9364,40 +9365,28 @@ Return your response as a JSON object with these fields:
         return res.status(404).json({ message: "NPC not found" });
       }
       
-      const currentHp = campaignNpc.currentHp ?? npc.hitPoints ?? 0;
-      const maxHp = campaignNpc.maxHp ?? npc.maxHitPoints ?? 10;
-      const status = campaignNpc.status || "conscious";
-      
-      if (status === "dead") {
+      const before = vitalsOf(npc, campaignNpc);
+      if (before.status === "dead") {
         return res.status(400).json({ message: "Dead NPCs cannot rest." });
       }
-      if (status === "unconscious") {
+      if (before.status === "unconscious") {
         return res.status(400).json({ message: "Unconscious NPCs must be stabilized or healed first." });
       }
       
-      // Short rest: Heal 25% of max HP (minimum 1)
-      const healAmount = Math.max(1, Math.floor(maxHp * 0.25));
-      const newHp = Math.min(maxHp, currentHp + healAmount);
-      const actualHeal = newHp - currentHp;
-      
-      let newStatus = status;
-      if (newHp > 0 && status === "stabilized") {
-        newStatus = "conscious";
-      }
-      
-      await storage.updateCampaignNpc(campaignNpc.id, {
-        currentHp: newHp,
-        status: newStatus
-      });
+      // 5e short rest: spend Hit Dice (die + Con each) until healed or out of dice.
+      const level = campaignNpc.level ?? npc.level ?? 1;
+      const rest = companionShortRest(before, campaignNpc.hitDiceRemaining ?? level, classFromNpc(npc), npc.constitution);
+      await storage.updateCampaignNpc(campaignNpc.id, { ...vitalsColumns(rest.vitals), hitDiceRemaining: rest.hitDiceRemaining });
       
       res.json({
         npcId,
         npcName: npc.name,
-        healedAmount: actualHeal,
-        currentHp: newHp,
-        maxHp,
-        status: newStatus,
-        message: `${npc.name} completed a short rest. Recovered ${actualHeal} HP.`
+        healedAmount: rest.healed,
+        currentHp: rest.vitals.currentHp,
+        maxHp: rest.vitals.maxHp,
+        status: rest.vitals.status,
+        hitDiceRemaining: rest.hitDiceRemaining,
+        message: `${npc.name} completed a short rest: ${rest.note}.`
       });
     } catch (error: any) {
       console.error("Error during NPC short rest:", error);
@@ -9435,23 +9424,26 @@ Return your response as a JSON object with these fields:
         return res.status(404).json({ message: "NPC not found" });
       }
       
-      const currentHp = campaignNpc.currentHp ?? npc.hitPoints ?? 0;
-      const maxHp = campaignNpc.maxHp ?? npc.maxHitPoints ?? 10;
-      const actualHeal = maxHp - currentHp;
-      
-      await storage.updateCampaignNpc(campaignNpc.id, {
-        currentHp: maxHp,
-        status: "conscious"
-      });
+      const before = vitalsOf(npc, campaignNpc);
+      if (before.status === "dead") {
+        return res.status(400).json({ message: "Dead NPCs cannot rest." });
+      }
+      if (before.status === "unconscious") {
+        return res.status(400).json({ message: "Unconscious NPCs must be stabilized or healed first." });
+      }
+      const level = campaignNpc.level ?? npc.level ?? 1;
+      const rest = companionLongRest(before, campaignNpc.hitDiceRemaining ?? level, level);
+      await storage.updateCampaignNpc(campaignNpc.id, { ...vitalsColumns(rest.vitals), hitDiceRemaining: rest.hitDiceRemaining });
       
       res.json({
         npcId,
         npcName: npc.name,
-        healedAmount: actualHeal,
-        currentHp: maxHp,
-        maxHp,
-        status: "conscious",
-        message: `${npc.name} completed a long rest. Fully restored to ${maxHp} HP.`
+        healedAmount: rest.healed,
+        currentHp: rest.vitals.currentHp,
+        maxHp: rest.vitals.maxHp,
+        status: rest.vitals.status,
+        hitDiceRemaining: rest.hitDiceRemaining,
+        message: `${npc.name} completed a long rest. Fully restored to ${rest.vitals.maxHp} HP.`
       });
     } catch (error: any) {
       console.error("Error during NPC long rest:", error);
@@ -9503,19 +9495,23 @@ Return your response as a JSON object with these fields:
       const item = consumables[itemIndex];
       let resultMessage = "";
       let healedAmount = 0;
-      const currentHp = campaignNpc.currentHp ?? npc.hitPoints ?? 0;
-      const maxHp = campaignNpc.maxHp ?? npc.maxHitPoints ?? 10;
+      const before = vitalsOf(npc, campaignNpc);
+      const currentHp = before.currentHp;
+      const maxHp = before.maxHp;
+      let after = before;
       let newHp = currentHp;
-      let newStatus = status;
+      let newStatus: string = before.status;
       
       // Apply healing effect - check for healDice regardless of type
       // (some potions may have type "consumable" instead of "healing")
       if (item.healDice) {
         const diceRoll = rollDice(item.healDice);
         healedAmount = diceRoll + (item.healBonus || 0);
-        newHp = Math.min(maxHp, currentHp + healedAmount);
+        // 5e: healing at 0 HP wakes the creature and clears its death saves.
+        after = healCompanion(before, healedAmount);
+        newHp = after.currentHp;
         
-        if (newHp > 0 && (status === "unconscious" || status === "stabilized")) {
+        if (newHp > 0 && before.status !== "conscious") {
           newStatus = "conscious";
           resultMessage = `${npc.name} used ${name}! Healed ${healedAmount} HP and regained consciousness! (${currentHp} → ${newHp})`;
         } else {
@@ -9535,8 +9531,7 @@ Return your response as a JSON object with these fields:
       // Update campaign NPC
       await storage.updateCampaignNpc(campaignNpc.id, {
         consumables,
-        currentHp: newHp,
-        status: newStatus
+        ...vitalsColumns(after),
       });
       
       res.json({
@@ -22800,24 +22795,66 @@ ${cachedNarrative}
             })
           );
           
+          // Companions level with the party (5e sidekick rules): bring each one up
+          // to the acting character's level before they fight, so their HP, Hit
+          // Dice, proficiency and Extra Attack match the table.
+          for (const entry of npcDetails) {
+            const { npc, campaignNpc } = entry;
+            if (!npc || !campaignNpc.isActive || (campaignNpc.role !== 'companion' && campaignNpc.role !== 'ally')) continue;
+            const up = levelUpdates(npc, campaignNpc, classFromNpc(npc), character.level);
+            if (up) {
+              await storage.updateCampaignNpc(campaignNpc.id, up);
+              entry.campaignNpc = { ...campaignNpc, ...up };
+            }
+          }
+
+          // A fight that ended with a companion still dying: someone goes to them
+          // (Medicine to stabilize, their death saves in between) before play moves on.
+          const companionNotes: string[] = [];
+          if (!isInCombat) {
+            const medicine = skillModifierFor(character, 'medicine').modifier;
+            for (const entry of npcDetails) {
+              const { npc, campaignNpc } = entry;
+              if (!npc || !campaignNpc.isActive) continue;
+              const v = vitalsOf(npc, campaignNpc);
+              if (v.status !== 'unconscious') continue;
+              const tended = tendAfterCombat(v, medicine, character.name, undefined, npc.name);
+              await storage.updateCampaignNpc(campaignNpc.id, vitalsColumns(tended.vitals));
+              entry.campaignNpc = { ...campaignNpc, ...vitalsColumns(tended.vitals) };
+              companionNotes.push(...tended.notes);
+            }
+          }
+
           // Build combatant list from companions (include 'ally' role as well)
           companionCombatants = npcDetails
             .filter(({ npc, campaignNpc }) => npc && campaignNpc.isActive && (campaignNpc.role === 'companion' || campaignNpc.role === 'ally'))
             .map(({ npc, campaignNpc }) => {
-              const defaultStats = getCompanionDefaultStats(npc!.class || 'Fighter', 1);
+              const className = classFromNpc(npc);
+              const level = companionLevel(campaignNpc, npc!, character.level);
+              const defaultStats = getCompanionDefaultStats(className, level);
+              const v = vitalsOf(npc!, campaignNpc);
+              const atk = attackProfile(npc!, campaignNpc, className, level);
               return {
                 id: campaignNpc.id,
                 name: npc!.name,
                 type: 'companion' as const,
-                currentHp: campaignNpc.currentHp ?? npc!.hitPoints ?? defaultStats.maxHp,
-                maxHp: campaignNpc.maxHp ?? npc!.maxHitPoints ?? defaultStats.maxHp,
+                currentHp: v.currentHp,
+                maxHp: v.maxHp,
                 armorClass: campaignNpc.armorClass ?? npc!.armorClass ?? defaultStats.armorClass,
-                attackBonus: campaignNpc.attackBonus ?? defaultStats.attackBonus,
-                damageRoll: campaignNpc.damageRoll ?? defaultStats.damageRoll,
-                status: (campaignNpc.status as 'conscious' | 'unconscious' | 'dead' | 'stabilized') || 'conscious',
-                class: npc!.class || undefined
+                attackBonus: atk.attackBonus,
+                damageRoll: atk.damageRoll,
+                attacksPerRound: atk.attacksPerRound,
+                status: v.status,
+                class: className,
+                level,
               };
             });
+          const pushCompanionNotes = (notes: string[]) => {
+            const tn = (mergedStoryState as any).turnNotes;
+            const real = notes.filter(Boolean);
+            if (tn && real.length) tn.encounterNotes = [...(tn.encounterNotes ?? []), ...real];
+          };
+          pushCompanionNotes(companionNotes);
           
           // Build enemy list from mergedStoryState combatants (which includes rollResult damage)
           // This ensures we use the most up-to-date HP values after player attacks
@@ -23162,26 +23199,39 @@ ${cachedNarrative}
                 damageTaken = playerDamageEntry.damageTaken;
               }
               
+              // Death saving throws: each dying companion rolls at the start of their
+              // turn, once per round (PHB ch. 9). Damage below can then add failures.
+              if (partyRoundComplete) {
+                const saveNotes: string[] = [];
+                for (const entry of npcDetails) {
+                  const { npc, campaignNpc } = entry;
+                  if (!npc || !campaignNpc.isActive) continue;
+                  const v = vitalsOf(npc, campaignNpc);
+                  if (v.status !== 'unconscious') continue;
+                  const ds = deathSave(v, undefined, npc.name);
+                  await storage.updateCampaignNpc(campaignNpc.id, vitalsColumns(ds.vitals));
+                  entry.campaignNpc = { ...campaignNpc, ...vitalsColumns(ds.vitals) };
+                  saveNotes.push(ds.note);
+                }
+                pushCompanionNotes(saveNotes);
+              }
+
               // Apply damage to companions and update database
               console.log(`Combat result - partyDamageDealt:`, JSON.stringify(combatResult.partyDamageDealt));
               for (const damageEntry of combatResult.partyDamageDealt) {
                 console.log(`Processing damage for: ${damageEntry.name}, isCompanion: ${damageEntry.isCompanion}, damage: ${damageEntry.damageTaken}`);
                 // Find the companion in our list
                 const companionMatch = npcDetails.find(({ npc }) => npc?.name === damageEntry.name);
-                if (companionMatch && companionMatch.campaignNpc) {
+                if (companionMatch && companionMatch.campaignNpc && companionMatch.npc) {
                   const cn = companionMatch.campaignNpc;
-                  const newStatus = damageEntry.newHp <= 0 ? 'unconscious' : 'conscious';
-                  
-                  console.log(`Updating companion ${damageEntry.name} (campaign_npc id=${cn.id}): HP ${cn.currentHp} -> ${damageEntry.newHp}`);
-                  
-                  // Update companion HP in database
-                  await db.execute(sql`
-                    UPDATE campaign_npcs 
-                    SET current_hp = ${damageEntry.newHp}, 
-                        status = ${newStatus}
-                    WHERE id = ${cn.id}
-                  `);
-                  console.log(`Database update complete for companion ${damageEntry.name}`);
+                  // 5e: 0 HP = unconscious and dying; overflow >= max HP = dead outright.
+                  const before = vitalsOf(companionMatch.npc, cn);
+                  const hitLog = detailedCombatLogs.find(l => l.target === damageEntry.name && l.isHit);
+                  const outcome = damageCompanion(before, damageEntry.damageTaken, { critical: !!hitLog?.attackRoll?.isCritical, name: damageEntry.name });
+                  console.log(`Updating companion ${damageEntry.name} (campaign_npc id=${cn.id}): HP ${before.currentHp} -> ${outcome.vitals.currentHp}, ${outcome.vitals.status}`);
+                  await storage.updateCampaignNpc(cn.id, vitalsColumns(outcome.vitals));
+                  companionMatch.campaignNpc = { ...cn, ...vitalsColumns(outcome.vitals) };
+                  pushCompanionNotes([outcome.note]);
 
                   // Find the combat log for this companion to include mechanics
                   const logEntry = detailedCombatLogs.find(l => l.target === damageEntry.name);
@@ -23189,9 +23239,9 @@ ${cachedNarrative}
                   enhancedPartyDamage.push({
                     name: damageEntry.name,
                     damageTaken: damageEntry.damageTaken,
-                    newHp: damageEntry.newHp,
+                    newHp: outcome.vitals.currentHp,
                     maxHp: damageEntry.maxHp,
-                    defeated: damageEntry.defeated,
+                    defeated: outcome.vitals.currentHp <= 0,
                     attackRoll: logEntry?.attackRoll,
                     targetAC: logEntry?.targetAC,
                     mechanicsBreakdown: logEntry?.mechanicsBreakdown
