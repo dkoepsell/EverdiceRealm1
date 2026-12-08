@@ -205,7 +205,9 @@ export function CombatLogPanel({ campaignId }: { campaignId: number }) {
                       </p>
                       {entry.rollResult && (
                         <p className="text-xs font-mono mt-1 text-blue-400">
-                          Roll: {entry.rollResult.total || entry.rollResult.roll || JSON.stringify(entry.rollResult)}
+                          {typeof entry.rollResult.total === 'number' && typeof entry.rollResult.dc === 'number'
+                            ? `${entry.rollResult.purpose ? `${entry.rollResult.purpose}: ` : ''}${entry.rollResult.result ?? '?'} ${(entry.rollResult.modifier ?? 0) >= 0 ? '+' : '−'} ${Math.abs(entry.rollResult.modifier ?? 0)} = ${entry.rollResult.total} vs DC ${entry.rollResult.dc}, ${entry.rollResult.total >= entry.rollResult.dc ? 'success' : 'failure'}${entry.rollResult.mode && entry.rollResult.mode !== 'normal' ? ` (${entry.rollResult.mode}${Array.isArray(entry.rollResult.reasons) && entry.rollResult.reasons.length ? `: ${entry.rollResult.reasons[0]}` : ''})` : ''}`
+                            : `Roll: ${entry.rollResult.total || entry.rollResult.roll || JSON.stringify(entry.rollResult)}`}
                         </p>
                       )}
                     </div>

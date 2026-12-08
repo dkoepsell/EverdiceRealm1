@@ -26,6 +26,8 @@ export interface RollTokenPayload {
   dc: number;
   success: boolean;
   action: string;
+  /** Why the roll had advantage or disadvantage, when it did. */
+  reasons?: string[];
   issuedAt: number;
 }
 
@@ -129,6 +131,7 @@ export function trustedRollResult(rollResult: any, expect: { campaignId: number;
     success: p.success,
     purpose: p.label,
     skill: p.skill,
+    reasons: Array.isArray(p.reasons) ? p.reasons : [],
     serverResolved: true,
   };
 }

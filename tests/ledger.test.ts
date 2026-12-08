@@ -57,7 +57,8 @@ for (let i = 0; i < 45; i++) {
   big = mergeLedgerUpdates(big, { cast: [{ name: `Npc${i} Person${i}` }], threadsOpened: [`Thread number ${i} about thing${i}`], deed: { summary: `did ${i}`, tag: 'cunning' } }, {}).ledger;
 }
 check('cast capped', big.cast.length, CAPS.cast);
-check('threads capped', big.threads.length, CAPS.threads);
+check('threads capped', big.threads.length <= CAPS.threads, true);
+check('at most three open threads at once', big.threads.filter((t) => t.status === 'open').length <= 3, true);
 check('deeds capped', big.deeds.length, CAPS.deeds);
 check('most recent deed kept', big.deeds[big.deeds.length - 1].summary, 'did 44');
 
@@ -84,7 +85,7 @@ check('reputation from repeated deeds', reputationOf(story.deeds)?.word, 'mercif
 check('one deed is not a reputation', reputationOf(story.deeds.slice(0, 1)), null);
 check('attitude labels', [-3, 0, 1, 2].map(attitudeLabel), ['Hostile', 'Indifferent', 'Friendly', 'Trusting']);
 const block = ledgerPromptBlock(story, cbs);
-check('prompt block has callbacks, cast, threads, reputation, contract', ['CALLBACKS', 'PEOPLE THE PARTY KNOWS', 'OPEN THREADS', 'known as merciful', '"ledgerUpdates"'].every((s) => block.includes(s)), true);
+check('prompt block has callbacks, cast, threads, reputation, contract', ['CALLBACKS', 'PEOPLE THE PARTY HAS MET', 'OPEN THREADS', 'known as merciful', '"ledgerUpdates"'].every((s) => block.includes(s)), true);
 check('seed from generated decision-makers', seedLedgerFromCampaign([{ name: 'Vexorath', role: 'villain', attitude: -100, wants: 'the crown', secrets: ['is the king'] }]).cast[0].attitude, -3);
 
 console.log('stubbed 40-turn run');

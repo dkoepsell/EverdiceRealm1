@@ -2,6 +2,7 @@ import { useTurnChime } from "@/hooks/use-turn-chime";
 import { HealthStrip } from "@/components/play/HealthStrip";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { LevelUpButton } from "@/components/character/LevelUpDialog";
+import { StoryCompass } from "@/components/play/StoryCompass";
 import { RollDialog, type ServerRollResult } from "@/components/play/RollDialog";
 import { BeatChip, TurnNotes, type TurnNotesData } from "@/components/play/TurnNotes";
 import { CompanionStrip } from "@/components/play/CompanionStrip";
@@ -3450,6 +3451,9 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
       total: r.total,
       dc: r.dc,
       purpose: r.modifier.label,
+      mode: r.mode,
+      dice: r.dice,
+      reasons: r.mode === 'disadvantage' ? r.disadvantageReasons : r.mode === 'advantage' ? r.advantageReasons : [],
       token: r.token,
     };
     startNarrativeStream(actionText, currentLocation, rollResultData);
@@ -4126,6 +4130,14 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                       }
                     />
                     
+                    {/* Where the story stands: the chapter, its goal and the open threads. */}
+                    <StoryCompass
+                      campaignId={campaign.id}
+                      chapter={campaign.currentSession || 1}
+                      totalChapters={campaign.totalChapters || 5}
+                      plan={(parsedStoryState as any)?.chapterPlan ?? null}
+                    />
+
                     {/* Everdice Graphical (an expansion): a pixel backdrop of where you are. Renders nothing unless the player has it on. */}
                     <GraphicalCampaignScene
                       location={currentLocation || ''}

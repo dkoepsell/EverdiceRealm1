@@ -40,6 +40,8 @@ interface Preview {
   helper: string | null;
   advantageReasons: string[];
   disadvantageReasons: string[];
+  /** Other ways to make this roll: a related skill, or a companion (best first). */
+  options?: { kind: "skill" | "companion"; skill: string; name: string; label: string; total: number; current?: boolean }[];
 }
 
 const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
@@ -61,7 +63,9 @@ export function RollDialog({
 }) {
   const action = choice?.text ?? "";
   const skill = choice?.skillType || choice?.rollPurpose || "";
-  const qs = new URLSearchParams({ action, skill, ...(choice?.rollDC ? { dc: String(choice.rollDC) } : {}), ...(characterId ? { characterId: String(characterId) } : {}) });
+  // Who rolls and with which skill: the player's own pick among the options the server offers.
+  const [pick, setPick] = useState<{ useSkill?: string; roller?: string }>({});
+  const qs = new URLSearchParams({ action, skill, ...(choice?.rollDC ? { dc: String(choice.rollDC) } : {}), ...(characterId ? { characterId: String(characterId) } : {}), ...(pick.useSkill ? { useSkill: pick.useSkill } : {}), ...(pick.roller ? { roller: pick.roller } : {}) });
   const { data: preview } = useQuery<Preview>({
     queryKey: [`/api/campaigns/${campaignId}/roll-check/preview?${qs.toString()}`],
     enabled: open && !!choice,
@@ -77,6 +81,7 @@ export function RollDialog({
     if (open) {
       setUseInspiration(false);
       setUseHelp(false);
+      setPick({});
       setResult(null);
       setError(null);
     }
@@ -87,7 +92,7 @@ export function RollDialog({
     setError(null);
     try {
       const res = await apiRequest("POST", `/api/campaigns/${campaignId}/roll-check`, {
-        action, skill, dc: choice?.rollDC, characterId, useInspiration, useHelp,
+        action, skill, dc: choice?.rollDC, characterId, useInspiration, useHelp, ...pick,
       });
       const body = (await res.json()) as ServerRollResult;
       audioEngine.playSfx(body.natural20 ? "diceCrit" : body.natural1 ? "diceFumble" : "dice");
@@ -151,10 +156,26 @@ export function RollDialog({
                 </div>
               </button>
             )}
+            {(preview.options?.length ?? 0) > 1 && (
+              <div className="rounded-xl border border-stone-700 bg-stone-900 p-3" data-testid="roll-options">
+                <div className="mb-2 text-xs font-semibold uppercase tracking-widest text-stone-400">Who rolls, and how</div>
+                <div className="flex flex-wrap gap-2">
+                  {preview.options!.slice(0, 6).map((o) => (
+                    <button key={`${o.kind}:${o.name}:${o.skill}`} type="button" data-testid={`roll-option-${o.kind}`}
+                      onClick={() => setPick(o.kind === "companion" ? { roller: o.name } : { useSkill: o.skill })}
+                      className={`rounded-lg border px-2.5 py-1 text-sm ${o.current ? "border-amber-500 bg-stone-800 text-amber-100" : "border-stone-700 text-stone-300 hover:bg-stone-800"}`}>
+                      {o.label} <span className="font-semibold">{signed(o.total)}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-stone-500">Same DC. A related skill or a companion better suited to it can make the roll instead.</p>
+              </div>
+            )}
             {preview.advantageReasons.map((r) => <p key={r} className="text-sm text-emerald-300">Advantage: {r}</p>)}
             {preview.disadvantageReasons.map((r) => <p key={r} className="text-sm text-red-300">Disadvantage: {r}</p>)}
             {willHaveAdvantage && willHaveDisadvantage && <p className="text-sm text-stone-400">Advantage and disadvantage cancel out: you'll roll one d20.</p>}
             {willHaveAdvantage && !willHaveDisadvantage && <p className="text-sm text-stone-400">You'll roll two d20s and keep the higher.</p>}
+            {willHaveDisadvantage && !willHaveAdvantage && <p className="text-sm text-red-300/80">You'll roll two d20s and keep the lower.</p>}
           </div>
         )}
 
@@ -164,6 +185,8 @@ export function RollDialog({
               {result.total} — {result.success ? "Success" : "Failure"}
             </p>
             <p className="text-sm text-stone-400">{result.description}</p>
+            {result.mode === "disadvantage" && result.disadvantageReasons.map((r) => <p key={r} className="text-sm text-red-300" data-testid="roll-disadvantage-reason">Disadvantage: {r}</p>)}
+            {result.mode === "advantage" && result.advantageReasons.map((r) => <p key={r} className="text-sm text-emerald-300">Advantage: {r}</p>)}
             <div className="space-y-2 text-left">
               {result.rulesFired.filter((r) => r.id !== "ability_check" || r.count <= 3).map((r) => <RuleUnderneath key={r.id} rule={r} />)}
             </div>

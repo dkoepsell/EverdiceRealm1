@@ -6,8 +6,9 @@
  * least salient entries.
  */
 import {
-  type CastMember, type Clue, type DeedTag, DEED_TAGS, type Ledger, type Question, type Thread, parseLedger,
+  type CastMember, type Clue, type DeedTag, DEED_TAGS, type Ledger, liveThreads, MAX_OPEN_THREADS, type Question, type Thread, parseLedger,
 } from "@shared/ledger";
+import { whoIsHere } from "@shared/narrative/present";
 
 export const CAPS = { cast: 30, threads: 12, deeds: 40, places: 30, items: 15, clues: 40, questions: 10, news: 12 } as const;
 
@@ -54,7 +55,11 @@ export interface MergeResult {
   introduced: string[];
 }
 
-export function mergeLedgerUpdates(raw: unknown, updates: any, ctx: { location?: string | null; news?: string[] }): MergeResult {
+export function mergeLedgerUpdates(
+  raw: unknown,
+  updates: any,
+  ctx: { location?: string | null; news?: string[]; narrative?: string | null; exclude?: string[]; gone?: { name: string; why: string }[] },
+): MergeResult {
   const ledger = parseLedger(raw);
   const turn = ledger.turn + 1;
   const location = ctx.location ? str(ctx.location, 80) : null;
@@ -89,7 +94,9 @@ export function mergeLedgerUpdates(raw: unknown, updates: any, ctx: { location?:
     if (str(raw?.want)) member.want = str(raw.want);
     if (raw?.attitudeChange != null) member.attitude = clampInt(member.attitude + clampInt(raw.attitudeChange, -2, 2, 0), -3, 3, member.attitude);
     if (raw?.attitude != null && raw?.attitudeChange == null) member.attitude = clampInt(raw.attitude, -3, 3, member.attitude);
-    if (["alive", "dead", "missing"].includes(raw?.status)) member.status = raw.status;
+    if (["alive", "dead", "missing", "gone"].includes(raw?.status)) member.status = raw.status;
+    const now = str(raw?.now ?? raw?.standing, 120);
+    if (now) member.standing = now;
     member.location = str(raw?.location, 80) || location || member.location;
     const secret = str(raw?.secret);
     if (secret && !member.secrets.includes(secret)) member.secrets = [...member.secrets, secret].slice(-5);
@@ -97,19 +104,60 @@ export function mergeLedgerUpdates(raw: unknown, updates: any, ctx: { location?:
     if (promise && !member.promisesMade.includes(promise)) member.promisesMade = [...member.promisesMade, promise].slice(-5);
   }
 
-  for (const summary of Array.isArray(u.threadsOpened) ? u.threadsOpened.slice(0, 3) : []) {
-    const s = str(summary, 140);
-    if (!s || threads.some((t) => t.status === "open" && (t.summary.toLowerCase() === s.toLowerCase()))) continue;
-    threads.push({ id: `t${turn}_${threads.length}`, summary: s, openedTurn: turn, status: "open", heat: 1 });
+  // People named in the narration who the model didn't list: still met, so still remembered.
+  for (const p of ctx.narrative ? whoIsHere(ctx.narrative, { exclude: ctx.exclude, places: location ? [location] : [] }) : []) {
+    if (p.companion || cast.some((c) => sameName(c.name, p.name))) continue;
+    cast.push({
+      id: slug(p.name), name: p.name, role: "", want: "", attitude: 0, firstSeenTurn: turn, lastSeenTurn: turn,
+      location, status: "alive", secrets: [], promisesMade: [], timesMet: 1,
+    });
+    introduced.push(p.name);
   }
+  // Enemies who surrendered, fled or were sent off stay out of the story (the game knows this, not the model).
+  for (const g of ctx.gone ?? []) {
+    const member = cast.find((c) => sameName(c.name, g.name));
+    if (member) {
+      if (member.status === "alive") member.status = "gone";
+      member.standing = g.why;
+    }
+  }
+
+  // Older ledgers can hold more open threads than the cap: keep the ones that matter, set the rest down.
+  const keepOpen = new Set(liveThreads(threads).map((t) => t.id));
+  for (const t of threads) if (t.status === "open" && !keepOpen.has(t.id)) t.status = "abandoned";
+
   const findThread = (ref: unknown): Thread | undefined => {
     const r = str(ref, 140).toLowerCase();
     if (!r) return undefined;
     return threads.find((t) => t.id === r) ?? threads.find((t) => t.summary.toLowerCase() === r) ?? threads.find((t) => t.status === "open" && overlaps(t.summary, r));
   };
+  // Resolve before opening, so closing one thread makes room for the next.
   for (const ref of Array.isArray(u.threadsResolved) ? u.threadsResolved : []) {
     const t = findThread(typeof ref === "object" ? ref?.id ?? ref?.summary : ref);
     if (t) t.status = "resolved";
+  }
+  for (const ref of Array.isArray(u.threadsDropped) ? u.threadsDropped : []) {
+    const t = findThread(typeof ref === "object" ? ref?.id ?? ref?.summary : ref);
+    if (t && t.status === "open") t.status = "abandoned";
+  }
+  for (const opened of Array.isArray(u.threadsOpened) ? u.threadsOpened.slice(0, 3) : []) {
+    const s = str(typeof opened === "object" ? opened?.summary : opened, 140);
+    if (!s || threads.some((t) => t.status === "open" && (t.summary.toLowerCase() === s.toLowerCase() || sameQuestion(t.summary, s)))) continue;
+    // At most MAX_OPEN_THREADS at once: a new thread waits until one resolves.
+    if (threads.filter((t) => t.status === "open").length >= MAX_OPEN_THREADS) break;
+    const dueIn = typeof opened === "object" ? clampInt(opened?.dueInScenes, 1, 20, 0) : 0;
+    threads.push({
+      id: `t${turn}_${threads.length}`, summary: s, openedTurn: turn, status: "open", heat: dueIn ? 2 : 1,
+      dueTurn: dueIn ? turn + dueIn : null, dueLabel: dueIn ? str(opened?.dueLabel, 80) || null : null,
+    });
+  }
+  // A deadline the story let slip: two scenes past due, it happened without the party.
+  const lapsed: string[] = [];
+  for (const t of threads) {
+    if (t.status === "open" && t.dueTurn != null && turn > t.dueTurn + 1) {
+      t.status = "abandoned";
+      lapsed.push(`${t.dueLabel ? `${t.dueLabel}: ` : ""}${t.summary} (it happened without the party)`);
+    }
   }
   for (const h of Array.isArray(u.threadHeat) ? u.threadHeat : []) {
     const t = findThread(h?.id ?? h?.summary);
@@ -170,7 +218,7 @@ export function mergeLedgerUpdates(raw: unknown, updates: any, ctx: { location?:
       q.answeredTurn = turn;
     }
   }
-  const news = [...ledger.news, ...(ctx.news ?? []).map((t) => ({ turn, text: str(t, 220) })).filter((n) => n.text)].slice(-CAPS.news);
+  const news = [...ledger.news, ...[...(ctx.news ?? []), ...lapsed].map((t) => ({ turn, text: str(t, 220) })).filter((n) => n.text)].slice(-CAPS.news);
 
   return {
     ledger: {

@@ -242,6 +242,11 @@ export function pickNextBeat(
   // Don't deal the same beat twice running unless nothing else is possible.
   if (played !== "combat" && played in weights) weights[played as DealtBeat] = (weights[played as DealtBeat] ?? 0) * 0.35;
 
+  // One fight a chapter, at most, from the deck: after it, danger comes as hazards and
+  // pressure. A fight the player starts (attack intent) still happens: that's not dealt here.
+  const foughtThisChapter = chapterBeats.some(isFight);
+  if (foughtThisChapter) weights.skirmish = 0;
+
   const scenesSinceDanger = isDanger(played) ? 0 : (state.scenesSinceDanger ?? 0) + 1;
   const hadBreather = chapterBeats.some((b) => b === "quiet" || b === "discovery");
   let pool = Object.entries(weights) as [DealtBeat, number][];
@@ -255,7 +260,7 @@ export function pickNextBeat(
     } else if (scenesSinceDanger >= floor) {
       // The danger floor: something dangerous happens now. Prefer a real threat to a mere pressure beat.
       const dangerPool = pool
-        .filter(([b]) => b === "skirmish" || b === "hazard" || b === "pressure")
+        .filter(([b]) => (b === "skirmish" && !foughtThisChapter) || b === "hazard" || b === "pressure")
         .map(([b, w]) => [b, b === "pressure" ? w * 0.5 : Math.max(w, 0.5)] as [DealtBeat, number]);
       forced = weightedPick(dangerPool, rng);
     }

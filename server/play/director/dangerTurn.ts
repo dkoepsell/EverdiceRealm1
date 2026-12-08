@@ -67,6 +67,8 @@ export interface PlanContext {
   foes?: readonly Foe[];
   /** Battlefield feature ids from recent fights. */
   recentFeatures?: readonly string[];
+  /** Enemies already out of the story (surrendered, fled, killed): new foes never reuse their names. */
+  goneFoes?: readonly string[];
   climax?: boolean;
 }
 
@@ -76,7 +78,7 @@ export function planFor(beat: Beat, ctx: PlanContext, salt = ""): SkirmishPlan |
   if (beat === "skirmish") {
     return planSkirmish({
       level: ctx.level, partySize: ctx.partySize, pacing: ctx.pacing, locationText: ctx.locationText,
-      sceneTexts: [ctx.sceneText, ctx.settingText], foes: ctx.foes, avoidFeatures: ctx.recentFeatures, climax: ctx.climax, rng,
+      sceneTexts: [ctx.sceneText, ctx.settingText], foes: ctx.foes, avoidFeatures: ctx.recentFeatures, avoidNames: ctx.goneFoes, climax: ctx.climax, rng,
     });
   }
   if (beat === "hazard") {

@@ -141,6 +141,8 @@ export function planSkirmish(opts: {
   foes?: readonly Foe[];
   /** Battlefield feature ids from recent fights, to avoid repeating them. */
   avoidFeatures?: readonly string[];
+  /** Names of enemies already out of the story: a new foe with the same title is plainly someone new. */
+  avoidNames?: readonly string[];
   climax?: boolean;
   rng?: Rng;
 }): SkirmishPlan {
@@ -162,7 +164,10 @@ export function planSkirmish(opts: {
   const seen: Record<string, number> = {};
   const combatants = built.monsters.map((m) => {
     seen[m.key] = (seen[m.key] ?? 0) + 1;
-    const base = foeTheme && foe ? `${foe.label} ${m.name}` : m.name;
+    let base = foeTheme && foe ? `${foe.label} ${m.name}` : m.name;
+    // "Voss's Bandit Captain" surrendered last fight: this one is "Voss's new Bandit Captain", not her again.
+    const gone = (opts.avoidNames ?? []).map((n) => n.toLowerCase().replace(/\s+\d+$/, ""));
+    if (gone.includes(base.toLowerCase())) base = foeTheme && foe ? `${foe.label} new ${m.name}` : `New ${m.name}`;
     const name = counts[m.key] > 1 ? `${base} ${seen[m.key]}` : base;
     const first = m.attacks[0];
     return {
