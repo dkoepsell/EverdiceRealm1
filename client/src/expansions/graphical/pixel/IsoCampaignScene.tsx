@@ -13,13 +13,13 @@ import { useCampaignSceneData, type CampaignSceneProps } from "./campaignData";
 export type { CampaignSceneProps } from "./campaignData";
 
 export default function IsoCampaignScene(p: CampaignSceneProps) {
-  const { folded, setFolded, foes, head, place, kind, light, partyKey, foeKey, tiled, mapKey, title, subtitle, titleTip } = useCampaignSceneData(p);
+  const { folded, setFolded, foes, present, presentKey, head, place, kind, light, partyKey, foeKey, tiled, mapKey, title, subtitle, titleTip } = useCampaignSceneData(p);
   const drawing = useMemo(
     () => tiled
-      ? buildLocalMap({ map: p.localMap!, environment: p.mapTheme, party: p.party, foes, me: p.me, light })
+      ? buildLocalMap({ map: p.localMap!, environment: p.mapTheme, party: p.party, foes, me: p.me, light, npcs: present.npcs })
       : buildScene({ location: place.name || p.location, narrative: head, sceneType: p.sceneType, party: p.party, foes, me: p.me, light }, kind),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tiled, mapKey, p.mapTheme, kind, light, place.name, p.location, partyKey, foeKey, p.me],
+    [tiled, mapKey, p.mapTheme, kind, light, place.name, p.location, partyKey, foeKey, presentKey, p.me],
   );
   return (
     <div className="mb-4" data-testid="campaign-scene-pixel">

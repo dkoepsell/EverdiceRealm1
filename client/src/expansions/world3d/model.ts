@@ -15,7 +15,7 @@ export type Prop =
   | "wall" | "pillar" | "tree" | "pine" | "trees" | "rock" | "rubble" | "peak" | "reeds" | "crops" | "dune"
   | "door" | "door_locked" | "door_secret" | "stairs_up" | "stairs_down" | "chest" | "chest_open" | "trap" | "plate"
   | "well" | "house" | "tower" | "fence" | "fire" | "sconce" | "altar" | "tomb" | "table" | "bar" | "hearth" | "barrel"
-  | "tent" | "stall" | "temple" | "keep" | "boat" | "pier" | "bones" | "sign" | "lectern" | "runes" | "town" | "gate" | "mine";
+  | "tent" | "stall" | "temple" | "keep" | "boat" | "pier" | "bones" | "sign" | "lectern" | "runes" | "lantern" | "town" | "gate" | "mine";
 
 export interface Cell3D {
   x: number; z: number;

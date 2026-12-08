@@ -10,6 +10,7 @@ import { buildGrid, reachableCells, key } from "../shared/rules/grid";
 import { settlementLayout, gateHex } from "../shared/wander/sites";
 import { expansionAccess, VIEW_ORDER, EXPANSIONS } from "../shared/expansions";
 import { stripProtectedOnboarding } from "../shared/onboarding";
+import { whoIsHere, whatIsHere } from "../client/src/expansions/graphical/pixel/present";
 import type { SceneKind } from "../client/src/expansions/graphical/pixel/scenes";
 
 const ok = (s: Scene3D, what: string) => {
@@ -99,3 +100,28 @@ assert.deepEqual(expansionAccess({ world3d: { granted: true } }, "world3d"), { g
 assert.deepEqual(stripProtectedOnboarding({ expansions: { world3d: { granted: true } } }), {}, "players can't grant themselves 3D");
 
 console.log("world3d: all passed");
+
+// ── People and things the narration puts in the scene ───────────────────────
+{
+  const n = `The passage opens into a low antechamber, rough stone sweating with damp. A single lantern sits on the floor — not theirs.
+
+Crouched beside it, back turned, is Thessaly Wren. Her record-keeper's satchel is open across her knees. "Marcus Vale said you'd come," she says. Lyra steps closer.`;
+  const who = whoIsHere(n, { exclude: ["Grok"], places: ["Everdawn City, The Heartlands"], cast: [{ name: "Lyra Ashwind", role: "companion" }, { name: "Old Bren", role: "neutral" }] });
+  const names = who.map((w) => w.name);
+  assert(names.includes("Thessaly Wren"), "a person the narration introduces is in the scene");
+  assert(names.includes("Lyra Ashwind") && !names.includes("Lyra"), "a companion stands with the party, once");
+  assert(!names.includes("Marcus Vale"), "a name only in speech is not drawn");
+  assert(!names.includes("Old Bren"), "a campaign NPC the narration doesn't mention is not drawn");
+  assert(whatIsHere(n).some((o) => o.prop === "lantern"), "the lantern on the floor is drawn");
+  assert(whoIsHere("Everdawn City is quiet. Nothing is moving. The Gate is shut. You remember Aldric Thorne, who died years ago.").length === 0, "places, fillers and the dead are not people here");
+  assert(whoIsHere("Captain Mira Holt watches the door.")[0]?.look === "captain", "titles stay and pick a look");
+
+  const map: any = { width: 9, height: 9, playerPosition: { x: 4, y: 4 }, lighting: "dark",
+    tiles: Array.from({ length: 9 }, () => Array.from({ length: 9 }, () => ({ type: "floor", explored: true }))), entities: [] };
+  const s = localScene(map, { party: [{ name: "Grok", cls: "Barbarian" }], npcs: who, objects: whatIsHere(n) });
+  assert(s.figures.some((f) => f.name === "Thessaly Wren" && f.side === "npc"), "3D local map stands her in the room");
+  assert(s.cells.some((c) => c.props?.includes("lantern")), "3D local map puts the lantern down");
+  const p = placeScene("dungeon", { location: "x", party: [{ name: "Grok" }], npcs: who });
+  assert(p.figures.some((f) => f.name === "Thessaly Wren"), "a place without a map shows her too");
+}
+console.log("narrated presence ok");

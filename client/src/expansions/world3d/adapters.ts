@@ -12,11 +12,22 @@ import type { DelveRoomNode } from "../graphical/pixel/delve";
 import type { WHex, WGlyph } from "../graphical/pixel/wander";
 import type { SDistrict } from "../graphical/pixel/settlement";
 import { axialDir, clockLight, hash, rng, type WorldClock } from "../graphical/pixel/engine";
+import type { PresentNpc, PresentObject } from "../graphical/pixel/present";
 import { foeLook3D, heroLook3D, hexXZ, hpWord, type Cell3D, type Fig3D, type Light3D, type Prop, type Scene3D, type Tint3D } from "./model";
 
 const heroSub = (m: SceneFigure) => [m.cls, m.out ? "Down" : m.hpPct != null ? `${Math.round(m.hpPct * 100)}% HP` : null].filter(Boolean).join(" · ") || undefined;
 const foeSub = (f: SceneFigure) => (f.out ? "Out of the fight" : ["Foe", hpWord(f.hpPct)].filter(Boolean).join(" · "));
 const lightFor = (l?: SceneLight | null): Light3D => (l ?? "day") as Light3D;
+
+/** Who and what the narration put here (present.ts), for any scene. */
+export interface Present3D { npcs?: PresentNpc[]; objects?: PresentObject[] }
+const npcFig = (n: PresentNpc, x: number, z: number): Fig3D => ({
+  id: `npc:${n.name}`, x, z, side: "npc", name: n.name, sub: n.companion ? "Companion" : n.sub, out: n.out,
+  look: n.companion && n.look === "villager" ? heroLook3D(n.name) : n.look,
+});
+// Where people the story mentions stand: a step or two from the party, ahead of it.
+const NPC_RING = [[1, -2], [2, -1], [-1, -2], [2, 1], [-2, -1], [0, -2], [2, 0], [-2, 1], [1, 2], [-2, 0], [0, 2], [-1, 2], [2, -2], [-2, -2], [2, 2], [-2, 2]];
+const OBJ_RING = [[1, -1], [-1, -1], [1, 1], [0, -1], [-1, 1], [1, 0], [-1, 0], [0, 1], [2, -2], [-2, -2]];
 
 // ── Battle map ──────────────────────────────────────────────────────────────
 export interface BattleOverlay3D {
@@ -85,7 +96,7 @@ const TILE_LABEL: Record<string, string> = {
   building: "A building", market: "A market", bridge: "A bridge", oasis: "An oasis", underground_lake: "An underground lake", rubble: "Rubble", reeds: "Reeds",
 };
 
-export function localScene(m: LocalMap, o: { environment?: string | null; party: SceneFigure[]; foes?: SceneFigure[]; me?: string | null; light?: SceneLight | null; key?: string }): Scene3D {
+export function localScene(m: LocalMap, o: { environment?: string | null; party: SceneFigure[]; foes?: SceneFigure[]; me?: string | null; light?: SceneLight | null; key?: string } & Present3D): Scene3D {
   const env = ENV3D[envKey(m.environment, o.environment)] ?? ENV3D.dungeon;
   const pos = m.playerPosition ?? { x: Math.floor(m.width / 2), y: Math.floor(m.height / 2) };
   const R = 8;
@@ -139,6 +150,26 @@ export function localScene(m: LocalMap, o: { environment?: string | null; party:
   (o.foes ?? []).filter((f) => !placed.has(f.name)).slice(0, 4).forEach((f, i) => {
     figures.push({ id: `foe:${f.name}:${i}`, x: Math.min(x1, pos.x + 2 + (i % 2)), z: Math.max(y0, pos.y - 1 + i), look: foeLook3D(f.name, f.art), side: "foe", name: f.name, sub: foeSub(f), hpPct: f.hpPct, out: f.out });
   });
+  // People and things the narration put here that the map doesn't hold.
+  for (const f of figures) taken.add(`${f.x},${f.z}`);
+  const open = (x: number, y: number) => { const t = at(x, y); return !!t && !solid(t.type) && seen(x, y) && !taken.has(`${x},${y}`) && x >= x0 && x <= x1 && y >= y0 && y <= y1; };
+  const byCell = new Map(cells.map((c) => [`${c.x},${c.z}`, c]));
+  let ri = 0;
+  for (const n of o.npcs ?? []) {
+    if (placed.has(n.name) || figures.some((f) => f.name === n.name)) continue;
+    for (; ri < NPC_RING.length; ri++) {
+      const x = pos.x + NPC_RING[ri][0], y = pos.y + NPC_RING[ri][1];
+      if (open(x, y)) { taken.add(`${x},${y}`); figures.push(npcFig(n, x, y)); ri++; break; }
+    }
+  }
+  let oi = 0;
+  for (const ob of o.objects ?? []) {
+    for (; oi < OBJ_RING.length; oi++) {
+      const x = pos.x + OBJ_RING[oi][0], y = pos.y + OBJ_RING[oi][1];
+      const c = byCell.get(`${x},${y}`);
+      if (c && open(x, y) && !c.props?.length) { c.props = [ob.prop]; c.label = ob.label; c.sub = "In the scene"; taken.add(`${x},${y}`); oi++; break; }
+    }
+  }
   const lit = String(m.lighting ?? "").toLowerCase();
   const light: Light3D = env.outdoor ? lightFor(o.light) : /bright/.test(lit) ? "indoor" : "dark";
   return {
@@ -155,7 +186,7 @@ const OUT_GROUND: Partial<Record<SceneKind, [string, string]>> = {
 const PARTY_SPOTS = [[4, 4], [3, 5], [5, 5], [3, 3], [2, 4], [4, 6]];
 const FOE_SPOTS = [[8, 4], [9, 5], [8, 3], [9, 3], [9, 6], [10, 4]];
 
-export function placeScene(kind: SceneKind, o: { location: string; party: SceneFigure[]; foes?: SceneFigure[]; me?: string | null; light?: SceneLight | null }): Scene3D {
+export function placeScene(kind: SceneKind, o: { location: string; party: SceneFigure[]; foes?: SceneFigure[]; me?: string | null; light?: SceneLight | null } & Present3D): Scene3D {
   const r = rng(hash(o.location || kind));
   const W = 12, H = 8;
   const cells = new Map<string, Cell3D>();
@@ -214,6 +245,19 @@ export function placeScene(kind: SceneKind, o: { location: string; party: SceneF
   const figures: Fig3D[] = [...npcs];
   o.party.slice(0, 6).forEach((p, i) => { const [x, z] = PARTY_SPOTS[i]; const isMe = !!o.me && p.name === o.me; figures.push({ id: `pc:${p.name}`, x, z, look: heroLook3D(p.cls), side: "party", name: `${p.name}${isMe ? " (you)" : ""}`, sub: heroSub(p), hpPct: p.hpPct, out: p.out, ring: isMe ? "me" : null, torch: i === 0 }); });
   (o.foes ?? []).slice(0, 6).forEach((f, i) => { const [x, z] = FOE_SPOTS[i]; figures.push({ id: `foe:${f.name}:${i}`, x, z, look: foeLook3D(f.name, f.art), side: "foe", name: f.name, sub: foeSub(f), hpPct: f.hpPct, out: f.out }); });
+  // People the narration names take the place of the stock townsfolk, then stand near the party.
+  if ((o.npcs ?? []).length) { for (let i = figures.length - 1; i >= 0; i--) if (figures[i].side === "npc") figures.splice(i, 1); }
+  const used = new Set(figures.map((f) => `${f.x},${f.z}`));
+  const walkable = (x: number, z: number) => { const c = cells.get(`${x},${z}`); return !!c && !c.water && !c.props?.length && !used.has(`${x},${z}`); };
+  const [px, pz] = PARTY_SPOTS[0];
+  let ri = 0;
+  for (const n of o.npcs ?? []) {
+    for (; ri < NPC_RING.length; ri++) { const x = px + 2 + NPC_RING[ri][0], z = pz + NPC_RING[ri][1]; if (walkable(x, z)) { used.add(`${x},${z}`); figures.push(npcFig(n, x, z)); ri++; break; } }
+  }
+  let oi = 0;
+  for (const ob of o.objects ?? []) {
+    for (; oi < OBJ_RING.length; oi++) { const x = px + 1 + OBJ_RING[oi][0], z = pz + OBJ_RING[oi][1]; if (walkable(x, z)) { used.add(`${x},${z}`); set(x, z, { props: [ob.prop], label: ob.label, sub: "In the scene" }); oi++; break; } }
+  }
   return { key: `place:${kind}:${o.location}`, cells: Array.from(cells.values()), figures, light, outdoor, focus: { x: 5, z: 4 }, plates: (o.foes ?? []).some((f) => !f.out), torchReach: 1, alt: `3D scene: ${o.location || kind}.` };
 }
 

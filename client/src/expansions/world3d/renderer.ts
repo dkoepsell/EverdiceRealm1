@@ -97,7 +97,7 @@ export class Renderer3D {
       o.userData.pick = c.label || c.hit ? { hit: c.hit, label: c.label, sub: c.sub } : null;
       o.traverse((m) => { (m as THREE.Mesh).castShadow = true; m.userData.pick ??= o.userData.pick; });
       this.world.add(o);
-      if (p === "fire" || p === "sconce" || p === "hearth") fires.push(new THREE.Vector3(c.x, h + (p === "sconce" ? 1.2 : 0.3), c.z));
+      if (p === "fire" || p === "sconce" || p === "hearth" || p === "lantern") fires.push(new THREE.Vector3(c.x, h + (p === "sconce" ? 1.2 : 0.3), c.z));
     }
   }
 
@@ -154,6 +154,7 @@ export class Renderer3D {
       case "mine": add(geo("rock2", () => new THREE.DodecahedronGeometry(0.6, 0)), "#847e87", 0, 0.4, 0); add(B(0.4, 0.5, 0.1), "#05040a", 0, 0.25, 0.5); break;
       case "fence": for (let i = 0; i < 3; i++) add(B(0.08, 0.5, 0.08), "#8f563b", (i - 1) * 0.4, 0.25, 0); add(B(1, 0.06, 0.05), "#a86a45", 0, 0.38, 0); break;
       case "fire": for (const r of [0, 1.6]) add(B(0.6, 0.08, 0.1), "#663931", 0, 0.05, 0).rotation.y = r; this.flame(g, 0, 0.25, 0, 1.3); break;
+      case "lantern": add(B(0.2, 0.04, 0.2), "#3a2a20", 0, 0.02, 0); add(B(0.16, 0.24, 0.16), "#fbd060", 0, 0.16, 0, { emissive: 0x6a4a00 }); add(B(0.2, 0.04, 0.2), "#3a2a20", 0, 0.3, 0); this.flame(g, 0, 0.17, 0, 0.35); break;
       case "sconce": add(B(0.08, 0.3, 0.08), "#663931", 0, 1.05, 0); this.flame(g, 0, 1.3, 0, 0.7); break;
       case "hearth": add(B(0.9, 1.4, 0.6), "#847e87", 0, 0.7, -0.2); add(B(0.5, 0.45, 0.1), "#1b1a2a", 0, 0.25, 0.1); this.flame(g, 0, 0.2, 0.12, 1); break;
       case "altar": add(B(0.9, 0.6, 0.5), "#e8dcc0", 0, 0.3, 0); add(B(0.06, 0.3, 0.06), "#fbf236", 0, 0.75, 0); break;

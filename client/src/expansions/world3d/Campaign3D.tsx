@@ -5,13 +5,13 @@ import { localScene, placeScene } from "./adapters";
 import { Frame3D, View3D } from "./View3D";
 
 export default function Campaign3D(p: CampaignSceneProps) {
-  const { folded, setFolded, foes, place, kind, light, partyKey, foeKey, tiled, mapKey, title, subtitle, titleTip } = useCampaignSceneData(p);
+  const { folded, setFolded, foes, present, presentKey, place, kind, light, partyKey, foeKey, tiled, mapKey, title, subtitle, titleTip } = useCampaignSceneData(p);
   const scene = useMemo(
     () => tiled
-      ? localScene(p.localMap!, { environment: p.mapTheme, party: p.party, foes, me: p.me, light, key: `local:${p.localMap!.name ?? p.location}` })
-      : placeScene(kind, { location: place.name || p.location, party: p.party, foes, me: p.me, light }),
+      ? localScene(p.localMap!, { environment: p.mapTheme, party: p.party, foes, me: p.me, light, key: `local:${p.localMap!.name ?? p.location}`, ...present })
+      : placeScene(kind, { location: place.name || p.location, party: p.party, foes, me: p.me, light, ...present }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tiled, mapKey, p.mapTheme, kind, light, place.name, p.location, partyKey, foeKey, p.me],
+    [tiled, mapKey, p.mapTheme, kind, light, place.name, p.location, partyKey, foeKey, presentKey, p.me],
   );
   return (
     <div className="mb-4" data-testid="campaign-scene-3d">
