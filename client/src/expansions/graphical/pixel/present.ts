@@ -58,7 +58,19 @@ function opensSentence(t: string, i: number): boolean {
   return i === 0 || /(?:[.!?:]\s*|\n\s*|^\s*|[—–-]\s+)$/.test(before);
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[’']s$/, "").trim();
+const norm = (s: string) => s.toLowerCase().replace(/\(.*?\)/g, " ").replace(/[’']s$/, "").replace(/[^a-z' -]/g, " ").replace(/\s+/g, " ").trim();
+/** The given name, past any title ("Captain Mira Holt" -> "mira"). */
+function given(s: string): string {
+  const w = norm(s).split(" ").filter(Boolean);
+  while (w.length > 1 && TITLES.has(w[0])) w.shift();
+  return w[0] ?? "";
+}
+/** Two spellings of one person: "Lyra", "Lyra Ashwind", "Lyra (companion)". */
+export function sameName(a: string, b: string): boolean {
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return false;
+  return x === y || given(a) === given(b);
+}
 const firstWord = (s: string) => s.split(/\s+/)[0];
 
 export function lookForNpc(name: string, context = ""): NpcLook {
@@ -85,9 +97,8 @@ export function whoIsHere(narrative: string | null | undefined, o: { cast?: Cast
   const placeWords = new Set((o.places ?? []).flatMap((p) => p.split(/[\s,·]+/)).filter(Boolean).map((w) => w.toLowerCase()));
   const add = (n: PresentNpc) => {
     const k = norm(n.name);
-    if (!k || have.has(k)) return;
-    // "Thessaly" after "Thessaly Wren" is the same person.
-    for (const h of Array.from(have)) if (h.split(" ").includes(k) || k.split(" ").includes(h)) return;
+    // "Thessaly" after "Thessaly Wren", "Lyra (companion)" and "Lyra Ashwind": one person each.
+    if (!k || Array.from(have).some((h) => sameName(h, k))) return;
     have.add(k); out.push(n);
   };
 
@@ -159,4 +170,26 @@ export function whatIsHere(narrative: string | null | undefined, max = 3): Prese
     if (out.length >= max) break;
   }
   return out;
+}
+
+/** True when the narration says this person left, fell or died. */
+export function leftScene(narrative: string | null | undefined, name: string): boolean {
+  const t = unquote(narrative ?? "");
+  const g = given(name);
+  if (!g) return false;
+  const re = new RegExp(`\\b${g.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi");
+  for (const m of Array.from(t.matchAll(re))) if (GONE.test(sentenceAround(t, m.index!))) return true;
+  return false;
+}
+
+/**
+ * Someone introduced in this room stays in it on the next turns, when the
+ * narration may only say "she". Kept per campaign and place on this device;
+ * dropped when the party leaves the place or the narration says they left.
+ */
+export function rememberHere(store: { place: string; npcs: PresentNpc[] } | null, place: string, now: PresentNpc[], narrative: string | null | undefined): { place: string; npcs: PresentNpc[] } {
+  const kept = store && store.place === place ? store.npcs.filter((n) => !n.companion && !leftScene(narrative, n.name)) : [];
+  const out = now.filter((n) => !leftScene(narrative, n.name) || n.companion);
+  for (const k of kept) if (!out.some((n) => sameName(n.name, k.name))) out.push(k);
+  return { place, npcs: out.slice(0, 5) };
 }
