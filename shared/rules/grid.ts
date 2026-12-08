@@ -72,6 +72,24 @@ export interface TacticalGrid {
   /** One string per row, one TerrainChar per square. */
   terrain: string[];
   tokens: Token[];
+  /**
+   * Where the fight is, so every view draws the same place: the place name,
+   * the environment ("dungeon", "cave", "town", "forest"...), the light, and
+   * whether the squares were cut from the campaign's own local map.
+   */
+  setting?: GridSetting;
+}
+
+export type GridLight = "day" | "dawn" | "dusk" | "night" | "dark";
+
+export interface GridSetting {
+  place?: string;
+  env: string;
+  light: GridLight;
+  /** "campaign map": the squares are the campaign's local map around the party. */
+  source: "campaign map" | "story";
+  /** Top-left of this window on the local map, when cut from one. */
+  origin?: Cell;
 }
 
 // ── basics ────────────────────────────────────────────────────────────────────

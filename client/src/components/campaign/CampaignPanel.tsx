@@ -4148,6 +4148,8 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                       }))}
                       mapTheme={mapEnvironment?.type}
                       combat={parsedStoryState?.inCombat ? { campaignId: campaign.id, characterId: activeCharacter?.id } : null}
+                      tactical={parsedStoryState?.inCombat ? (parsedStoryState as any)?.tactical ?? null : null}
+                      meTokenId={activeCharacter?.id ? `pc:${activeCharacter.id}` : null}
                     />
 
                     {/* ===== CURRENT SCENE - The main story area with glowing pulsing border ===== */}

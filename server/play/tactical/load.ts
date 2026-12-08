@@ -5,7 +5,8 @@
 import { storage } from "../../storage";
 import type { TacticalGrid } from "@shared/rules/grid";
 import { weaponReach } from "@shared/rules/grid";
-import { type PartySeat, companionTokenId, partyTokenId, raceSpeed, syncCampaignGrid, themeFor } from "./campaign";
+import { type PartySeat, companionTokenId, partyTokenId, placeFor, raceSpeed, syncCampaignGrid } from "./campaign";
+import type { LocalMapLite } from "@shared/rules/gridFromMap";
 
 export async function partySeats(campaignId: number): Promise<PartySeat[]> {
   const seats: PartySeat[] = [];
@@ -44,5 +45,34 @@ export async function campaignGrid(campaignId: number, storyState: any): Promise
   const foes = (Array.isArray(storyState.combatants) ? storyState.combatants : []).filter((e: any) => e?.type === "enemy" || e?.type === "boss");
   const party = await partySeats(campaignId);
   const seed = ((campaignId * 2654435761) ^ Date.now()) >>> 0;
-  return syncCampaignGrid(storyState.tactical, { seed, theme: themeFor(storyState), party, foes });
+  const place = placeFor(storyState);
+  // Only a new map needs the local map; an existing one keeps its squares.
+  const needsBuild = !storyState.tactical || !storyState.tactical.setting;
+  const map = needsBuild ? await localMapFor(campaignId, place) : null;
+  return syncCampaignGrid(storyState.tactical, {
+    seed, party, foes, map, place,
+    text: [storyState.currentNarrative, storyState.narrative, storyState.sceneDescription].filter(Boolean).join(" ").slice(0, 2000),
+    rebuildUnset: true,
+  });
+}
+
+/**
+ * The campaign's local map of where the party is, chosen the way the campaign
+ * view chooses it: the map named for this place if there is one, else the
+ * active map. Its tiles, the party's square and its lighting word.
+ */
+export async function localMapFor(campaignId: number, place: string): Promise<LocalMapLite | null> {
+  try {
+    const maps = await storage.getCampaignDungeonMaps(campaignId);
+    const p = place.toLowerCase();
+    const named = p ? maps.find((m) => m.mapName.toLowerCase().startsWith(p)) ?? maps.find((m) => m.mapName.toLowerCase().includes(p) || p.includes(m.mapName.toLowerCase())) : undefined;
+    const row: any = named ?? maps.find((m: any) => m.isActive) ?? null;
+    if (!row) return null;
+    const data = typeof row.mapData === "string" ? JSON.parse(row.mapData) : row.mapData;
+    if (!data || !Array.isArray(data.tiles)) return null;
+    const pos = row.playerPosition && Number.isFinite(row.playerPosition.x) ? row.playerPosition : data.playerPosition;
+    return { tiles: data.tiles, playerPosition: pos ?? null, environment: data.environment ?? null, lighting: data.lighting ?? null, name: data.name ?? row.mapName };
+  } catch {
+    return null;
+  }
 }

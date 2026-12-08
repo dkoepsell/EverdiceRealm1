@@ -171,3 +171,12 @@ const st = mergeOnboardingState({ expansions: { graphical: { granted: true } }, 
 assert.equal(st.expansions?.graphical?.granted, true, "an onboarding patch can't revoke or grant");
 
 console.log("graphicalExpansion: all passed");
+
+// A hex with no name of its own: the story's indoor place is what's drawn (chamber in a town hex → dungeon, not a street).
+{
+  const exTown = { state: { currentHexQ: 1, currentHexR: 1 }, hexes: [{ q: 1, r: 1, terrainType: "Town" }] };
+  const inRoom = resolvePlace({ location: "Unknown Chamber", narrative: "Shouts carry from the street outside.", exploration: exTown as any });
+  assert.deepEqual([inRoom.kind, inRoom.name], ["dungeon", "Unknown Chamber"], "an indoor place inside an unnamed town hex is drawn as the room");
+  const onStreet = resolvePlace({ location: "Market Square", exploration: exTown as any });
+  assert.equal(onStreet.kind, "town", "an outdoor place in a town hex is still the town");
+}
