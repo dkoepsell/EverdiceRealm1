@@ -4140,6 +4140,12 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                       me={activeCharacter?.name}
                       campaignId={campaign.id}
                       localMap={dungeonMapData as any}
+                      cast={(campaignNpcs || []).filter((cn: any) => cn?.npc?.name || cn?.name).map((cn: any) => ({
+                        name: cn.npc?.name ?? cn.name,
+                        role: cn.role,
+                        occupation: cn.npc?.occupation ?? cn.npc?.class ?? cn.npc?.role ?? null,
+                        out: ['dead', 'departed', 'left', 'gone'].includes(String(cn.status ?? '').toLowerCase()),
+                      }))}
                       mapTheme={mapEnvironment?.type}
                       combat={parsedStoryState?.inCombat ? { campaignId: campaign.id, characterId: activeCharacter?.id } : null}
                       tactical={parsedStoryState?.inCombat ? (parsedStoryState as any)?.tactical ?? null : null}

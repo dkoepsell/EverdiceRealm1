@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LocalMap } from "./localmap";
 import type { TacticalGrid } from "@shared/rules/grid";
 import { SCENE_LABEL, type SceneFigure } from "./scenes";
+import { whatIsHere, whoIsHere, type CastMember } from "./present";
 import { LIGHT_LABEL, resolvePlace, type ExplorationData, type WorldLocationLite } from "./place";
 
 export interface CampaignSceneProps {
@@ -24,6 +25,8 @@ export interface CampaignSceneProps {
   mapTheme?: string | null;
   /** Where the campaign map and world map are read from. */
   campaignId?: number | null;
+  /** The campaign's NPCs: companions stand with the party, others when the narration names them. */
+  cast?: CastMember[] | null;
   /** In a fight, the foes are read from the same combat options the combat panel loads. */
   combat?: { campaignId: number; characterId?: number | null } | null;
   /**
@@ -70,6 +73,15 @@ export function useCampaignSceneData(p: CampaignSceneProps) {
     () => resolvePlace({ location: p.location, narrative: p.narrative, sceneType: p.sceneType, exploration, worldLocations }),
     [p.location, p.narrative, p.sceneType, exploration, worldLocations],
   );
+  // Who and what the narration puts here (present.ts): companions, the people it
+  // introduces, the things on the floor. Map entities and the party are already drawn.
+  const castKey = (p.cast ?? []).map((c) => `${c.name}:${c.role}:${c.out ? 1 : 0}`).join("|");
+  const present = useMemo(() => {
+    const exclude = [...p.party.map((m) => m.name), ...foes.map((f) => f.name), ...(p.localMap?.entities ?? []).map((e) => e.name)];
+    return { npcs: whoIsHere(p.narrative, { cast: p.cast ?? [], exclude, places: [p.location, place.name].filter(Boolean) as string[] }), objects: whatIsHere(p.narrative) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.narrative, castKey, p.location, place.name, p.party.length, foes.length, (p.localMap?.entities ?? []).length]);
+  const presentKey = present.npcs.map((n) => n.name).join("|") + "/" + present.objects.map((o) => o.prop).join("|");
   const kind = place.kind;
   const light = place.timeSource === "not recorded" ? null : place.light;
   const partyKey = p.party.map((m) => `${m.name}:${m.cls}:${m.hpPct?.toFixed(2)}:${m.out ? 1 : 0}`).join("|");
@@ -81,5 +93,5 @@ export function useCampaignSceneData(p: CampaignSceneProps) {
   const titleTip = tiled
     ? "Drawn tile for tile from the campaign's local map, around the party's square. It moves when the story moves you."
     : `Place: from the ${place.source}. Time: ${place.timeSource === "not recorded" ? "the campaign doesn't record it" : `from the ${place.timeSource}`}.`;
-  return { folded, setFolded, foes, head, place, kind, light, partyKey, foeKey, tiled, mapKey, title, subtitle, titleTip };
+  return { folded, setFolded, foes, present, presentKey, head, place, kind, light, partyKey, foeKey, tiled, mapKey, title, subtitle, titleTip };
 }

@@ -7,6 +7,7 @@
  *
  * North is up on the classic map (y decreasing), so up and to the right here.
  */
+import type { PresentNpc } from "./present";
 import { Canvas, P, foeLook, heroLook, hpWord, NPC_LOOKS, shade, type Drawing, type Pt } from "./engine";
 import type { SceneFigure, SceneLight } from "./scenes";
 
@@ -26,6 +27,8 @@ export interface LocalMap {
 
 export interface LocalInput {
   map: LocalMap;
+  /** People the narration put here that the map doesn't hold (present.ts). */
+  npcs?: PresentNpc[];
   /** From the campaign view's map theme (Forest, Cave, Castle, Crypt...), when the map itself doesn't say. */
   environment?: string | null;
   party: SceneFigure[];
@@ -187,6 +190,25 @@ export function buildLocalMap(inp: LocalInput): Drawing {
       c.shapes.push(...sub.shapes); c.tips.push(...sub.tips);
     } });
   });
+  // People the narration put here: a step or two ahead of the party.
+  const RING: Pt[] = [[1, -2], [2, -1], [-1, -2], [2, 1], [-2, -1], [0, -2], [2, 0], [-2, 1], [1, 2], [-2, 0], [0, 2], [-1, 2]];
+  for (const e of ents) taken.add(`${e.x},${e.y}`);
+  let ri = 0;
+  for (const n of inp.npcs ?? []) {
+    if (placed.has(n.name)) continue;
+    for (; ri < RING.length; ri++) {
+      const sx = pos.x + RING[ri][0], sy = pos.y + RING[ri][1], t = tileAt(sx, sy);
+      if (!t || solid(t) || !seen(t) || taken.has(`${sx},${sy}`) || sx < x0 || sx > x1 || sy < y0 || sy > y1) continue;
+      taken.add(`${sx},${sy}`); ri++;
+      const look = n.companion ? heroLook(n.name) : n.look === "priest" ? heroLook("cleric") : n.look === "captain" ? heroLook("fighter") : n.look === "minstrel" ? NPC_LOOKS.bard : n.look === "patron" ? NPC_LOOKS.patronA : NPC_LOOKS[n.look] ?? NPC_LOOKS.villager;
+      items.push({ k: sx + sy + 0.6, f: () => {
+        const sub = new Canvas(...I(sx + 0.5, sy + 0.5), TW, TH, TZ);
+        sub.figure(0, 0, look, { s: 1, faded: n.out, tip: { label: n.name, sub: n.sub } });
+        c.shapes.push(...sub.shapes); c.tips.push(...sub.tips);
+      } });
+      break;
+    }
+  }
   items.sort((a, b) => a.k - b.k).forEach((it) => it.f());
 
   // Light: the map's own lighting word, else the time of day outdoors, else torchlight underground.
