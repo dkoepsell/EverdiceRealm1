@@ -8175,7 +8175,7 @@ Return your response as a JSON object with these fields:
   - icon: A simple icon identifier (use: "search", "hand-sparkles", "running", "sword", "door", "treasure", "key", "talk", or any basic icon name)
   - requiresDiceRoll: Boolean indicating if this action requires a dice roll
   - diceType: If requiresDiceRoll is true, include the type of dice to roll ("d20" for most skill checks)
-  - rollDC: If requiresDiceRoll is true, include the DC/difficulty (10-15 for most, 16-20 for hard)
+  - rollDC: If requiresDiceRoll is true, include the DC: 12 for most, 10 if easy, 15 if genuinely hard, 20 only for heroic feats
   - skillType: The skill or ability used. IMPORTANT: Match the skill to the action type:
     * Social/talking: "persuasion", "deception", "intimidation", "insight"
     * Searching/noticing: "perception", "investigation"  
@@ -18450,7 +18450,7 @@ SKILL CHECK RESULT ANALYSIS:
 CRITICAL: You must carry forward the effects of this ${rollSuccess ? 'successful' : 'failed'} ${skillType}. 
 ${rollSuccess ? 
   `The success should meaningfully impact the situation - NPCs may react favorably, obstacles are overcome, information is gained, or new opportunities arise.` : 
-  `The failure should create interesting complications - NPCs may react negatively, obstacles remain or worsen, misinformation occurs, or new challenges emerge.`}
+  `The failure costs something (time, position, noise, a resource, an NPC's trust) but the story STILL MOVES FORWARD: the player learns something partial, gets through at a price, or lands in a new situation. Never narrate "nothing happens", "finds nothing useful" or a plain repeat of the obstacle. A failed check does NOT start a fight unless the player attacked or enemies were already about to strike.`}
 Do not ignore this result. Build the entire next scene around this outcome.`;
       }
 
@@ -23992,7 +23992,7 @@ Generate a JSON response with these fields:
       "description": "What this choice leads to",
       "requiresDiceRoll": true/false,
       "diceType": "d20",
-      "rollDC": 12-18,
+      "rollDC": 10-15 (12 for most),
       "rollModifier": 0,
       "rollPurpose": "Skill check type"
     }
@@ -25720,7 +25720,7 @@ Call for a roll ONLY when the outcome is genuinely UNCERTAIN and CONSEQUENTIAL â
 Do NOT call for a roll for: walking/talking/looking around, mundane or automatic actions, things with no meaningful stakes, pure narration ("I admire the view"), or anything an ordinary person would simply succeed at. When in doubt, DO NOT require a roll â€” most actions should not.
 
 If actionType is "skill", choose the single most appropriate skill from this exact list (use the snake_case value verbatim): ${VALID_SKILLS.join(', ')}.
-Set DC by difficulty: trivial 5, easy 10, medium 15, hard 20, very hard 25. Most checks should be 10-15.
+Set DC by difficulty: easy 10, moderate 12 (the default), hard 15, very hard 20, near impossible 25. Most checks should be 10-12; use 15 only when the task is genuinely hard for a trained adventurer.
 
 Respond with ONLY a JSON object, no prose:
 {"actionType": "attack" | "skill" | "none", "requiresRoll": boolean, "target": "<who is being attacked, or empty>", "skill": "<one of the list, or empty if no roll>", "dc": <integer 5-25, or 0 if no roll>, "rollPurpose": "<short label like 'Stealth Check' or 'Persuasion Check'>", "reason": "<one short clause>"}`;

@@ -4152,6 +4152,17 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                       meTokenId={activeCharacter?.id ? `pc:${activeCharacter.id}` : null}
                     />
 
+                    {/* Exhaustion is easy to miss and quietly ruins every roll: say so plainly, with the cure. */}
+                    {activeCharacter && (activeCharacter as any).exhaustionLevel > 0 && (
+                      <ExhaustionNotice
+                        name={activeCharacter.name}
+                        level={(activeCharacter as any).exhaustionLevel}
+                        canRest={!parsedStoryState?.inCombat && activeCharacter.status !== "dead"}
+                        resting={longRestMutation.isPending}
+                        onRest={() => longRestMutation.mutate(activeCharacter.id)}
+                      />
+                    )}
+
                     {/* ===== CURRENT SCENE - The main story area with glowing pulsing border ===== */}
                     <ContextualHint hintId="narrative_choices" position="bottom" delay={1000}>
                       <div
@@ -6329,14 +6340,15 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                         </Button>
                         <Button
                           onClick={() => longRestMutation.mutate(activeCharacter.id)}
-                          disabled={longRestMutation.isPending || activeCharacter.hitPoints >= activeCharacter.maxHitPoints || activeCharacter.status === "dead" || parsedStoryState?.inCombat}
+                          // Exhaustion is shed one level per long rest, so a rest is useful even at full HP.
+                          disabled={longRestMutation.isPending || (activeCharacter.hitPoints >= activeCharacter.maxHitPoints && !((activeCharacter as any).exhaustionLevel > 0)) || activeCharacter.status === "dead" || parsedStoryState?.inCombat}
                           variant="outline"
                           className="flex items-center gap-2"
                           data-testid="button-long-rest"
                           title={parsedStoryState?.inCombat ? "Cannot rest during combat" : ""}
                         >
                           {longRestMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Moon className="h-4 w-4" />}
-                          Long Rest (Full HP)
+                          {(activeCharacter as any).exhaustionLevel > 0 ? "Long Rest (Full HP, −1 exhaustion)" : "Long Rest (Full HP)"}
                         </Button>
                         {parsedStoryState?.inCombat && (
                           <p className="text-xs text-red-400 mt-1">Cannot rest during combat!</p>
@@ -8610,3 +8622,31 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
 }
 
 export default CampaignPanel;
+
+/** 5e exhaustion, level by level (SRD). Each level includes the ones before it. */
+const EXHAUSTION_EFFECTS = [
+  "disadvantage on ability checks",
+  "speed halved",
+  "disadvantage on attack rolls and saving throws",
+  "hit point maximum halved",
+  "speed reduced to 0",
+  "death",
+];
+
+function ExhaustionNotice({ name, level, canRest, resting, onRest }: { name: string; level: number; canRest: boolean; resting: boolean; onRest: () => void }) {
+  const lv = Math.max(1, Math.min(6, Math.round(level)));
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-red-500/50 bg-red-950/40 px-4 py-3 text-sm" data-testid="exhaustion-notice" role="status">
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold text-red-200">{name} is exhausted (level {lv} of 6)</div>
+        <div className="text-red-100/80">
+          {EXHAUSTION_EFFECTS.slice(0, lv).join("; ")}. Every ability check rolls two d20s and keeps the lower. Each long rest removes one level.
+        </div>
+      </div>
+      <Button size="sm" variant="outline" disabled={!canRest || resting} onClick={onRest} data-testid="button-exhaustion-rest" title={canRest ? "" : "Cannot rest during combat"}>
+        {resting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Moon className="h-4 w-4" />}
+        <span className="ml-1">Long rest</span>
+      </Button>
+    </div>
+  );
+}

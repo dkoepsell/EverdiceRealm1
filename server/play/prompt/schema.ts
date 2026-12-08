@@ -15,7 +15,7 @@ export function responseSchema(opts: { inCombat: boolean; mapped: boolean; extra
     "type": "action|dialogue|exploration|magic|stealth|combat",
     "requiresDiceRoll": false,
     "skillType": "only if a roll: perception|investigation|insight|persuasion|deception|intimidation|stealth|athletics|acrobatics|arcana|history|nature|religion|survival|medicine|animal_handling|sleight_of_hand|performance — or \\"attack\\" for striking a creature",
-    "rollDC": "only if a roll: 5|10|15|20|25",
+    "rollDC": "only if a roll: 10 (easy) | 12 (moderate, the default) | 15 (hard) | 20 (very hard). Most checks are 10-12; 15 only when the task is genuinely hard for a trained adventurer.",
     "rollPurpose": "only if a roll, e.g. \\"Charisma (Persuasion)\\"",
     "successText": "only if a roll", "failureText": "only if a roll"
   }],
