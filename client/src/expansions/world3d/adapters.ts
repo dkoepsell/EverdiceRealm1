@@ -12,7 +12,7 @@ import type { DelveRoomNode } from "../graphical/pixel/delve";
 import type { WHex, WGlyph } from "../graphical/pixel/wander";
 import type { SDistrict } from "../graphical/pixel/settlement";
 import { axialDir, clockLight, hash, rng, type WorldClock } from "../graphical/pixel/engine";
-import type { PresentNpc, PresentObject } from "../graphical/pixel/present";
+import { sameName, type PresentNpc, type PresentObject } from "../graphical/pixel/present";
 import { foeLook3D, heroLook3D, hexXZ, hpWord, type Cell3D, type Fig3D, type Light3D, type Prop, type Scene3D, type Tint3D } from "./model";
 
 const heroSub = (m: SceneFigure) => [m.cls, m.out ? "Down" : m.hpPct != null ? `${Math.round(m.hpPct * 100)}% HP` : null].filter(Boolean).join(" · ") || undefined;
@@ -154,13 +154,28 @@ export function localScene(m: LocalMap, o: { environment?: string | null; party:
   for (const f of figures) taken.add(`${f.x},${f.z}`);
   const open = (x: number, y: number) => { const t = at(x, y); return !!t && !solid(t.type) && seen(x, y) && !taken.has(`${x},${y}`) && x >= x0 && x <= x1 && y >= y0 && y <= y1; };
   const byCell = new Map(cells.map((c) => [`${c.x},${c.z}`, c]));
+  // Nearest open square to the party: seen floor first, else any floor in view
+  // (the person is there, so that square is seen now).
+  const nearest = (): [number, number] | null => {
+    let best: [number, number, number] | null = null;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const t = at(x, y); if (!t || solid(t.type) || taken.has(`${x},${y}`) || (x === pos.x && y === pos.y)) continue;
+      const d = Math.hypot(x - pos.x, y - pos.y) + (seen(x, y) ? 0 : 3) + (d1(x, y) ? 0.5 : 0);
+      if (!best || d < best[2]) best = [x, y, d];
+    }
+    return best ? [best[0], best[1]] : null;
+  };
+  const d1 = (x: number, y: number) => Math.abs(x - pos.x) <= 1 && Math.abs(y - pos.y) <= 1;
   let ri = 0;
   for (const n of o.npcs ?? []) {
-    if (placed.has(n.name) || figures.some((f) => f.name === n.name)) continue;
-    for (; ri < NPC_RING.length; ri++) {
-      const x = pos.x + NPC_RING[ri][0], y = pos.y + NPC_RING[ri][1];
-      if (open(x, y)) { taken.add(`${x},${y}`); figures.push(npcFig(n, x, y)); ri++; break; }
-    }
+    if (Array.from(placed).some((p) => sameName(p, n.name)) || figures.some((f) => f.side !== "foe" && sameName(f.name.replace(/ \(you\)$/, ""), n.name))) continue;
+    let spot: [number, number] | null = null;
+    for (; ri < NPC_RING.length && !spot; ri++) { const x = pos.x + NPC_RING[ri][0], y = pos.y + NPC_RING[ri][1]; if (open(x, y)) spot = [x, y]; }
+    spot ??= nearest();
+    if (!spot) continue;
+    const [x, y] = spot;
+    taken.add(`${x},${y}`); figures.push(npcFig(n, x, y));
+    const c = byCell.get(`${x},${y}`); if (c) c.fog = false;
   }
   let oi = 0;
   for (const ob of o.objects ?? []) {

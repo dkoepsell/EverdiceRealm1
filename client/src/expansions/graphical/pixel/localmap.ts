@@ -7,7 +7,7 @@
  *
  * North is up on the classic map (y decreasing), so up and to the right here.
  */
-import type { PresentNpc } from "./present";
+import { sameName, type PresentNpc } from "./present";
 import { Canvas, P, foeLook, heroLook, hpWord, NPC_LOOKS, shade, type Drawing, type Pt } from "./engine";
 import type { SceneFigure, SceneLight } from "./scenes";
 
@@ -194,19 +194,26 @@ export function buildLocalMap(inp: LocalInput): Drawing {
   const RING: Pt[] = [[1, -2], [2, -1], [-1, -2], [2, 1], [-2, -1], [0, -2], [2, 0], [-2, 1], [1, 2], [-2, 0], [0, 2], [-1, 2]];
   for (const e of ents) taken.add(`${e.x},${e.y}`);
   let ri = 0;
+  const openAt = (sx: number, sy: number, needSeen: boolean) => { const t = tileAt(sx, sy); return !!t && !solid(t) && (!needSeen || seen(t)) && !taken.has(`${sx},${sy}`) && !(sx === pos.x && sy === pos.y) && sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1; };
   for (const n of inp.npcs ?? []) {
-    if (placed.has(n.name)) continue;
-    for (; ri < RING.length; ri++) {
-      const sx = pos.x + RING[ri][0], sy = pos.y + RING[ri][1], t = tileAt(sx, sy);
-      if (!t || solid(t) || !seen(t) || taken.has(`${sx},${sy}`) || sx < x0 || sx > x1 || sy < y0 || sy > y1) continue;
-      taken.add(`${sx},${sy}`); ri++;
+    if (Array.from(placed).some((p) => sameName(p, n.name)) || inp.party.some((m2) => sameName(m2.name, n.name))) continue;
+    let spot: Pt | null = null;
+    for (; ri < RING.length && !spot; ri++) { const sx = pos.x + RING[ri][0], sy = pos.y + RING[ri][1]; if (openAt(sx, sy, true)) spot = [sx, sy]; }
+    // No seen square nearby: the nearest floor in view (the person is there, so it is seen).
+    if (!spot) {
+      let bd = Infinity;
+      for (let sy = y0; sy <= y1; sy++) for (let sx = x0; sx <= x1; sx++) if (openAt(sx, sy, false)) { const d = Math.hypot(sx - pos.x, sy - pos.y); if (d < bd) { bd = d; spot = [sx, sy]; } }
+    }
+    {
+      if (!spot) continue;
+      const [sx, sy] = spot;
+      taken.add(`${sx},${sy}`);
       const look = n.companion ? heroLook(n.name) : n.look === "priest" ? heroLook("cleric") : n.look === "captain" ? heroLook("fighter") : n.look === "minstrel" ? NPC_LOOKS.bard : n.look === "patron" ? NPC_LOOKS.patronA : NPC_LOOKS[n.look] ?? NPC_LOOKS.villager;
       items.push({ k: sx + sy + 0.6, f: () => {
         const sub = new Canvas(...I(sx + 0.5, sy + 0.5), TW, TH, TZ);
         sub.figure(0, 0, look, { s: 1, faded: n.out, tip: { label: n.name, sub: n.sub } });
         c.shapes.push(...sub.shapes); c.tips.push(...sub.tips);
       } });
-      break;
     }
   }
   items.sort((a, b) => a.k - b.k).forEach((it) => it.f());

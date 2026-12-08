@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LocalMap } from "./localmap";
 import type { TacticalGrid } from "@shared/rules/grid";
 import { SCENE_LABEL, type SceneFigure } from "./scenes";
-import { whatIsHere, whoIsHere, type CastMember } from "./present";
+import { rememberHere, sameName, whatIsHere, whoIsHere, type CastMember, type PresentNpc } from "./present";
 import { LIGHT_LABEL, resolvePlace, type ExplorationData, type WorldLocationLite } from "./place";
 
 export interface CampaignSceneProps {
@@ -77,10 +77,21 @@ export function useCampaignSceneData(p: CampaignSceneProps) {
   // introduces, the things on the floor. Map entities and the party are already drawn.
   const castKey = (p.cast ?? []).map((c) => `${c.name}:${c.role}:${c.out ? 1 : 0}`).join("|");
   const present = useMemo(() => {
-    const exclude = [...p.party.map((m) => m.name), ...foes.map((f) => f.name), ...(p.localMap?.entities ?? []).map((e) => e.name)];
-    return { npcs: whoIsHere(p.narrative, { cast: p.cast ?? [], exclude, places: [p.location, place.name].filter(Boolean) as string[] }), objects: whatIsHere(p.narrative) };
+    // The map's own people are matched where they're drawn (the adapters), so a companion
+    // the map holds out of view still stands with the party.
+    const exclude = [...p.party.map((m) => m.name), ...foes.map((f) => f.name)];
+    const now = whoIsHere(p.narrative, { cast: p.cast ?? [], exclude, places: [p.location, place.name].filter(Boolean) as string[] });
+    // People met in this room stay on the next turns, when the narration may only say "she".
+    const where = `${p.localMap?.name ?? ""}|${p.localMap?.currentRoom?.name ?? ""}|${p.location}`;
+    const KEY = `everdice.scene.met.${p.campaignId ?? 0}`;
+    let stored: { place: string; npcs: PresentNpc[] } | null = null;
+    try { stored = JSON.parse(window.localStorage.getItem(KEY) || "null"); } catch { /* none */ }
+    const next = rememberHere(stored, where, now, p.narrative);
+    try { window.localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* keep for this page */ }
+    const npcs = next.npcs.filter((n) => !exclude.some((e) => sameName(e, n.name)));
+    return { npcs, objects: whatIsHere(p.narrative) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.narrative, castKey, p.location, place.name, p.party.length, foes.length, (p.localMap?.entities ?? []).length]);
+  }, [p.narrative, castKey, p.location, place.name, p.party.length, foes.length, (p.localMap?.entities ?? []).length, p.localMap?.name, p.localMap?.currentRoom?.name, p.campaignId]);
   const presentKey = present.npcs.map((n) => n.name).join("|") + "/" + present.objects.map((o) => o.prop).join("|");
   const kind = place.kind;
   const light = place.timeSource === "not recorded" ? null : place.light;

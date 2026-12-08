@@ -11,6 +11,7 @@ import { settlementLayout, gateHex } from "../shared/wander/sites";
 import { expansionAccess, VIEW_ORDER, EXPANSIONS } from "../shared/expansions";
 import { stripProtectedOnboarding } from "../shared/onboarding";
 import { whoIsHere, whatIsHere } from "../client/src/expansions/graphical/pixel/present";
+import { rememberHere, sameName } from "../client/src/expansions/graphical/pixel/present";
 import type { SceneKind } from "../client/src/expansions/graphical/pixel/scenes";
 
 const ok = (s: Scene3D, what: string) => {
@@ -125,3 +126,26 @@ Crouched beside it, back turned, is Thessaly Wren. Her record-keeper's satchel i
   assert(p.figures.some((f) => f.name === "Thessaly Wren"), "a place without a map shows her too");
 }
 console.log("narrated presence ok");
+
+// ── Follow-up: one Lyra, Thessaly never dropped, and remembered next turn ───
+{
+  assert(sameName("Lyra", "Lyra Ashwind") && sameName("Lyra (companion)", "Lyra Ashwind") && sameName("Captain Mira Holt", "Mira"), "spellings of one person match");
+  assert(!sameName("Thessaly Wren", "Lyra Ashwind"), "different people don't");
+  // A tiny explored patch: the ring squares are unexplored, she must still appear.
+  const tiles = Array.from({ length: 9 }, (_, y) => Array.from({ length: 9 }, (_, x) => ({ type: "floor", explored: Math.abs(x - 4) + Math.abs(y - 4) <= 1 })));
+  const map: any = { width: 9, height: 9, playerPosition: { x: 4, y: 4 }, lighting: "dark", tiles,
+    entities: [{ id: "ally-0", type: "ally", name: "Lyra", x: 3, y: 4 }] };
+  const npcs = whoIsHere("Crouched beside it is Thessaly Wren. Lyra steps closer.", { cast: [{ name: "Lyra Ashwind", role: "companion" }] });
+  const s = localScene(map, { party: [{ name: "Doug", cls: "Barbarian" }], npcs });
+  assert.equal(s.figures.filter((f) => /lyra/i.test(f.name)).length, 1, "Lyra is drawn once");
+  const th = s.figures.find((f) => f.name === "Thessaly Wren");
+  assert(th, "Thessaly is drawn even when no seen square is free near the party");
+  assert(!s.cells.find((c) => c.x === th!.x && c.z === th!.z)?.fog, "her square is no longer fog");
+  // Next turn the narration only says "she".
+  const t1 = rememberHere(null, "room", npcs, "");
+  const t2 = rememberHere(t1, "room", whoIsHere("She looks up from the papers."), "She looks up from the papers.");
+  assert(t2.npcs.some((n) => n.name === "Thessaly Wren"), "she stays in the room next turn");
+  assert(!rememberHere(t1, "other room", [], "").npcs.length, "a new place starts empty");
+  assert(!rememberHere(t1, "room", [], "Thessaly leaves without a word.").npcs.some((n) => n.name === "Thessaly Wren"), "she goes when the narration says she left");
+}
+console.log("presence follow-up ok");
