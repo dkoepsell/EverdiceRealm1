@@ -87,6 +87,8 @@ export function lightFromText(text: string | null | undefined): Light | null {
   return null;
 }
 
+const INSIDE = new Set<string>(["crypt", "dungeon", "temple", "tavern", "cave", "mine"]);
+
 export function resolvePlace(opts: {
   location: string;
   narrative?: string | null;
@@ -107,6 +109,15 @@ export function resolvePlace(opts: {
     return { light: "day", timeSource: "not recorded" };
   };
 
+  // 0. The campaign hex doesn't name a place of its own, so the name shown is
+  //    the story's. When that name is a room or a building's inside (a chamber,
+  //    a crypt, a tavern), draw that room, not the hex's town or forest around
+  //    it: the picture and its caption must describe the same place. (A hex
+  //    that names its own place still beats stale story text, below.)
+  const insideKind = loc && !hex?.locationName ? pickScene(loc, null, null) : null;
+  if (insideKind && INSIDE.has(insideKind)) {
+    return { kind: insideKind, name: loc, source: "story", ...time(hex?.hexMeta?.environmentTags) };
+  }
   // 1. The campaign map.
   const hexKind = sceneForTerrain(hex?.terrainType);
   if (hex && hexKind) {

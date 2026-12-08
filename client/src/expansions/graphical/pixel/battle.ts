@@ -4,7 +4,7 @@
  * the foes' reach, an area spell, the planned path) is computed by the caller
  * with the same shared/rules/grid.ts code, so nothing here decides anything.
  */
-import type { Cell, TacticalGrid } from "@shared/rules/grid";
+import type { Cell, GridLight, TacticalGrid } from "@shared/rules/grid";
 import { Canvas, P, foeLook, heroLook, shade, type Drawing } from "./engine";
 import { SQUARE_FT } from "@shared/rules/grid";
 
@@ -34,15 +34,19 @@ export function buildBattle(g: TacticalGrid, o: BattleOverlay): Drawing {
   const { TW, TH, TZ } = BATTLE_TILE;
   const c = new Canvas(size.ox, size.oy, TW, TH, TZ);
   const crypt = g.theme === "crypt";
-  const bg = crypt ? "#0f0e17" : "#3f7a3a";
+  const set = settingLook(g);
+  const bg = set.bg;
   c.rect(0, 0, size.w, size.h, bg, { stroke: "none", sw: 0 });
-  if (!crypt) c.rect(0, 0, size.w, 70, P.sky, { stroke: "none", sw: 0 });
+  if (set.sky) {
+    c.rect(0, 0, size.w, 70, set.sky, { stroke: "none", sw: 0 });
+    if (set.stars) for (let i = 0; i < 40; i++) c.rect((i * 97) % size.w, (i * 41) % 66, 2, 2, "#c9c6e0", { stroke: "none", sw: 0, op: 0.7 });
+  }
 
-  const floorA = crypt ? P.floorD : P.grass, floorB = crypt ? P.floorD2 : P.grass2;
+  const floorA = set.floorA, floorB = set.floorB;
   for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
     const t = g.terrain[y]?.[x] ?? ".";
     let fill: string = (x + y) % 2 ? floorA : floorB;
-    if (t === "~") fill = crypt ? "#55535f" : "#8a7a4a";
+    if (t === "~") fill = set.rough;
     c.tile(x, y, fill, { stroke: crypt ? "#2c2b35" : "rgba(255,255,255,0.22)", sw: 1 });
   }
   const I = c.I;
@@ -63,8 +67,12 @@ export function buildBattle(g: TacticalGrid, o: BattleOverlay): Drawing {
   for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
     const t = g.terrain[y]?.[x];
     if (t === "#") {
-      const stone = crypt ? P.dstone : P.stone2;
-      items.push({ k: x + y, order: 0, f: () => { c.box(x, y, 1, 1, 1.1, shade(stone, crypt ? -0.3 : 0.15), stone, shade(stone, -0.25), { stroke: P.line, sw: 1 }); c.tipAt(x + 0.5, y + 0.5, 44, 20, "Wall", "Blocks movement and line of sight", `c:${x},${y}`); } });
+      const stone = set.wall;
+      const town = set.env === "town";
+      items.push({ k: x + y, order: 0, f: () => {
+        c.box(x, y, 1, 1, town ? 1.6 : 1.1, town ? shade(P.roofA, -0.1) : shade(stone, crypt ? -0.3 : 0.15), stone, shade(stone, -0.25), { stroke: P.line, sw: 1 });
+        c.tipAt(x + 0.5, y + 0.5, 44, 20, town ? "Building" : set.env === "cave" ? "Rock" : "Wall", "Blocks movement and line of sight", `c:${x},${y}`);
+      } });
     } else if (t === "o") {
       items.push({ k: x + y + 0.5, order: 0, f: () => { c.box(x + 0.25, y + 0.25, 0.5, 0.5, 2, P.stone, P.stone, shade(P.stone, -0.25)); c.tipAt(x + 0.5, y + 0.5, 70, 12, "Pillar", "Half cover (+2 AC) from shots that pass it", `c:${x},${y}`); } });
     } else if (t === "T") {
@@ -73,7 +81,7 @@ export function buildBattle(g: TacticalGrid, o: BattleOverlay): Drawing {
       items.push({ k: x + y + 0.4, order: 0, f: () => { c.rock(x + 0.5, y + 0.5, 0.4); c.tipAt(x + 0.5, y + 0.5, 12, 14, "Rough ground", `Difficult terrain: ${SQUARE_FT * 2} ft of movement per square`, `c:${x},${y}`); } });
     }
   }
-  if (crypt) {
+  if (crypt && set.sconces) {
     // A couple of sconces along the back so the room isn't pitch black.
     [[Math.floor(g.w / 3), 0], [Math.floor((2 * g.w) / 3), 0]].forEach(([x]) => {
       items.push({ k: x - 1, order: 1, f: () => { const [cx, cy] = I(x + 0.5, 0, 1.2); c.light(cx, cy + 30, 180, 100, 0.5); } });
@@ -89,7 +97,7 @@ export function buildBattle(g: TacticalGrid, o: BattleOverlay): Drawing {
       // A foe's label is its click target (to target it), as on the classic map; allies aren't clickable.
       c.figure(tk.x + 0.5, tk.y + 0.5, look, { s: 1, ring, faded: tk.out, tip: { label: `${tk.name}${you ? " (you)" : ""}`, sub, forward: tk.side === "foe" && !tk.out ? `t:${tk.id}` : undefined } });
       // In the crypt each of the party carries a little light.
-      if (crypt && tk.side === "party" && !tk.out) { const [lx, ly] = I(tk.x + 0.5, tk.y + 0.5); c.light(lx, ly, 150, 80, 0.4); }
+      if (set.carryLight && tk.side === "party" && !tk.out) { const [lx, ly] = I(tk.x + 0.5, tk.y + 0.5); c.light(lx, ly, 150, 80, 0.4); }
     } });
   }
   items.sort((a, b) => a.k - b.k || a.order - b.order).forEach((it) => it.f());
@@ -113,5 +121,43 @@ export function buildBattle(g: TacticalGrid, o: BattleOverlay): Drawing {
     }
   }
   const names = g.tokens.filter((t) => !t.out).map((t) => `${t.name}${t.side === "foe" ? " (foe)" : ""}`).join(", ");
-  return c.drawing(size.w, size.h, bg, `Pixel battle map, ${g.w} by ${g.h} squares of 5 feet. ${names}.`, crypt ? 0.38 : 0);
+  const where = g.setting?.place ? ` ${g.setting.place}.` : "";
+  return c.drawing(size.w, size.h, bg, `Pixel battle map, ${g.w} by ${g.h} squares of 5 feet.${where} ${names}.`, set.dark);
+}
+
+export const LIGHT_WORD: Record<GridLight, string> = { day: "Daylight", dawn: "Dawn", dusk: "Dusk", night: "Night", dark: "In darkness" };
+
+/**
+ * How the map's setting looks: ground and walls for the environment, sky and
+ * darkness for the light. Maps made before they carried a setting look as
+ * they always did (crypt dark, everything else a sunny clearing).
+ */
+export function settingLook(g: Pick<TacticalGrid, "theme" | "setting">) {
+  const crypt = g.theme === "crypt";
+  const env = g.setting?.env ?? (crypt ? "dungeon" : "wilds");
+  const light: GridLight = g.setting?.light ?? (crypt ? "dark" : "day");
+  const ground: Record<string, [string, string, string, string]> = {
+    // floorA, floorB, rough ground, wall
+    dungeon: [P.floorD, P.floorD2, "#55535f", P.dstone], crypt: [P.floorD, P.floorD2, "#55535f", P.dstone],
+    castle: [P.floorD, P.floorD2, "#55535f", P.stone2], temple: [P.floorD, P.floorD2, "#55535f", P.stone2],
+    tavern: [P.plank, P.plank2, P.wood, P.wood], sewer: [P.floorD, P.floorD2, P.swamp2, P.dstone],
+    cave: ["#5a4d45", "#4e423b", "#3f3a36", "#3a332e"],
+    town: [P.path, P.path2, P.stone2, P.wall],
+    forest: [P.grass, P.grass2, "#8a7a4a", P.stone2], wilds: [P.grass, P.grass2, "#8a7a4a", P.stone2],
+    swamp: [P.swamp, P.swamp2, "#3f5a2a", P.stone2], desert: [P.sand, P.sand2, "#c9a35a", "#b08a5a"],
+    mountain: [P.stone, P.stone2, "#7a7480", P.stone2], ruins: [P.grass2, P.stone, "#8a7a4a", P.stone2],
+  };
+  const [floorA, floorB, rough, wall] = ground[env] ?? ground.wilds;
+  const skyFor: Record<GridLight, string> = { day: P.sky, dawn: "#e8a27a", dusk: "#7a4f8a", night: "#141a33", dark: "#0a0a14" };
+  const darkFor: Record<GridLight, number> = { day: 0, dawn: 0.15, dusk: 0.25, night: 0.45, dark: crypt ? 0.5 : 0.6 };
+  return {
+    env, light, floorA, floorB, rough, wall,
+    bg: crypt ? "#0f0e17" : light === "day" ? "#3f7a3a" : shade("#3f7a3a", light === "night" || light === "dark" ? -0.7 : -0.35),
+    sky: crypt ? null : skyFor[light],
+    stars: !crypt && (light === "night" || light === "dark"),
+    dark: darkFor[light],
+    // Torches in built rooms; caves and the open have only what the party carries.
+    sconces: crypt && env !== "cave" && env !== "sewer",
+    carryLight: light === "night" || light === "dark",
+  };
 }

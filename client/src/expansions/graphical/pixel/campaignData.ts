@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LocalMap } from "./localmap";
+import type { TacticalGrid } from "@shared/rules/grid";
 import { SCENE_LABEL, type SceneFigure } from "./scenes";
 import { LIGHT_LABEL, resolvePlace, type ExplorationData, type WorldLocationLite } from "./place";
 
@@ -25,6 +26,14 @@ export interface CampaignSceneProps {
   campaignId?: number | null;
   /** In a fight, the foes are read from the same combat options the combat panel loads. */
   combat?: { campaignId: number; characterId?: number | null } | null;
+  /**
+   * The fight's battle map (tactical mode). When there is one, the scene draws
+   * it: the same squares, the same people where they stand, the same light,
+   * so the picture and the battle map can never disagree.
+   */
+  tactical?: TacticalGrid | null;
+  /** Your token on that map (`pc:<characterId>`). */
+  meTokenId?: string | null;
 }
 
 interface CombatEnemy { name: string; currentHp?: number; maxHp?: number; status?: string }

@@ -18,6 +18,7 @@ import {
   distanceFt, isRangedAttackName, nearestOpen, tokenById, weaponRange, zoneBetween,
 } from "@shared/rules/grid";
 import type { MonsterSpatial } from "../combat/monsterRound";
+import { type LocalMapLite, buildCampaignBattle, envFor, themeForEnv } from "@shared/rules/gridFromMap";
 
 export const partyTokenId = (characterId: number) => `pc:${characterId}`;
 export const companionTokenId = (name: string) => `npc:${name}`;
@@ -38,25 +39,45 @@ export function raceSpeed(race?: string | null): number {
 
 const asZone = (z: unknown): Zone => (z === "engaged" || z === "near" || z === "far" ? z : "near");
 
-/** A crypt for anywhere underground or indoors, a clearing otherwise. */
+/** Where the story says the party is: the place name the views show. */
+export function placeFor(storyState: any): string {
+  return String(storyState?.location || storyState?.currentLocation || storyState?.sceneTitle || "").trim();
+}
+
+/** Walls and dark floor (crypt) for anywhere indoors or underground, open ground otherwise. */
 export function themeFor(storyState: any): MapTheme {
   const where = [storyState?.location, storyState?.currentLocation, storyState?.sceneTitle, storyState?.terrain].filter(Boolean).join(" ");
-  return /crypt|dungeon|cave|tomb|ruin|cellar|sewer|temple|keep|castle|tower|mine|vault|catacomb|hall|tavern|inn/i.test(where) ? "crypt" : "wilds";
+  return themeForEnv(envFor({ place: where }));
 }
 
 /**
  * The map as it should stand now: built if missing, new arrivals placed,
  * the fallen marked out. Returns a new object; `prev` is not changed.
  */
-export function syncCampaignGrid(prev: TacticalGrid | undefined | null, opts: { seed: number; theme: MapTheme; party: PartySeat[]; foes: FoeSeat[] }): TacticalGrid {
-  if (!prev || prev.v !== 1) {
-    const g = buildGrid({
+export function syncCampaignGrid(prev: TacticalGrid | undefined | null, opts: {
+  seed: number;
+  /** Force a theme (tests, Wander); otherwise it follows the place. */
+  theme?: MapTheme;
+  party: PartySeat[];
+  foes: FoeSeat[];
+  /** The campaign's local map of where the party is: the fight is cut from it. */
+  map?: LocalMapLite | null;
+  place?: string | null;
+  /** The current narration, for the light ("in darkness", "by moonlight"). */
+  text?: string | null;
+  /** Rebuild a map made before maps carried their setting, so every view agrees on the place. */
+  rebuildUnset?: boolean;
+}): TacticalGrid {
+  if (!prev || prev.v !== 1 || (opts.rebuildUnset && !prev.setting)) {
+    return buildCampaignBattle({
       seed: opts.seed,
       theme: opts.theme,
+      map: opts.map,
+      place: opts.place,
+      text: opts.text,
       party: opts.party.map((p) => ({ id: p.id, name: p.name, speed: p.speed, reachFt: p.reachFt, out: p.down, art: p.art })),
       foes: opts.foes.map((f) => ({ id: foeTokenId(f.name), name: f.name, speed: f.speed, zone: asZone(f.zone), out: !foeIsUp(f), art: f.srdKey ?? f.name })),
     });
-    return g;
   }
   const g: TacticalGrid = JSON.parse(JSON.stringify(prev));
   const lead = g.tokens.find((t) => t.side === "party" && !t.out) ?? g.tokens.find((t) => t.side === "party");
