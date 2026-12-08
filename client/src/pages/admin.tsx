@@ -1549,7 +1549,10 @@ export default function AdminPage() {
 
           {isFullAdmin && (
             <TabsContent value="expansions">
-              <ExpansionGrantsPanel />
+              <div className="space-y-6">
+                <ExpansionGrantsPanel id="world3d" />
+                <ExpansionGrantsPanel id="graphical" />
+              </div>
             </TabsContent>
           )}
 
