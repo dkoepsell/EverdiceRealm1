@@ -6,18 +6,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { queryClient } from "@/lib/queryClient";
-import type { ExpansionInfo } from "@shared/expansions";
+import type { ExpansionId, ExpansionInfo } from "@shared/expansions";
 
 interface Holders { expansion: ExpansionInfo; holders: Array<{ userId: number; username: string; displayName?: string | null; grantedAt: string | null; enabled: boolean }> }
-const KEY = ["/api/admin/expansions/graphical"];
-
-export function ExpansionGrantsPanel() {
+export function ExpansionGrantsPanel({ id = "graphical" }: { id?: ExpansionId }) {
+  const KEY = [`/api/admin/expansions/${id}`];
   const { data, isLoading } = useQuery<Holders>({ queryKey: KEY });
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const grant = useMutation({
     mutationFn: async (body: { username?: string; userId?: number; granted: boolean }) => {
-      const res = await fetch("/api/admin/expansions/graphical", { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const res = await fetch(`/api/admin/expansions/${id}`, { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.message || "Couldn't save");
       return json;
@@ -26,14 +25,14 @@ export function ExpansionGrantsPanel() {
     onError: (e: Error) => setError(e.message),
   });
   return (
-    <Card data-testid="expansion-grants">
+    <Card data-testid={`expansion-grants-${id}`}>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Gamepad2 className="h-5 w-5" /> {data?.expansion.name ?? "Everdice Graphical"}</CardTitle>
-        <CardDescription>{data?.expansion.blurb} Players you add here get a Classic / Graphical switch in their account menu and on their profile. It starts switched on. Admins always have it, switched off until they turn it on.</CardDescription>
+        <CardTitle className="flex items-center gap-2"><Gamepad2 className="h-5 w-5" /> {data?.expansion.name ?? id}</CardTitle>
+        <CardDescription>{data?.expansion.blurb} Players you add here get an on/off switch for it in their account menu and on their profile. It starts switched on. Admins always have it, switched off until they turn it on.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) grant.mutate({ username: name.trim(), granted: true }); }}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Username, e.g. feando" className="max-w-xs" data-testid="grant-username" />
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Username, e.g. feando" className="max-w-xs" data-testid={`grant-username-${id}`} />
           <Button type="submit" disabled={!name.trim() || grant.isPending}>{grant.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Give it"}</Button>
         </form>
         {error && <p className="text-sm text-red-400">{error}</p>}

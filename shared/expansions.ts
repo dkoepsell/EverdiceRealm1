@@ -11,7 +11,7 @@
  * only the admin route writes `granted`.
  */
 
-export type ExpansionId = "graphical";
+export type ExpansionId = "graphical" | "world3d";
 
 export interface ExpansionInfo {
   id: ExpansionId;
@@ -25,7 +25,15 @@ export const EXPANSIONS: Record<ExpansionId, ExpansionInfo> = {
     name: "Everdice Graphical",
     blurb: "Isometric pixel-art views of your campaign scenes, fights, Delve rooms and the Wander map. Same game, same rules, drawn as a picture.",
   },
+  world3d: {
+    id: "world3d",
+    name: "Everdice 3D",
+    blurb: "A turnable 3D world for your campaign scenes, fights, Delve rooms, the Wander map and its towns, in the spirit of the old 3D Ultimas. Same game, same rules, same clicks.",
+  },
 };
+
+/** When a player has more than one look switched on, the first in this list wins. */
+export const VIEW_ORDER: ExpansionId[] = ["world3d", "graphical"];
 
 export const EXPANSION_IDS = Object.keys(EXPANSIONS) as ExpansionId[];
 
