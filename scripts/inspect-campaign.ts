@@ -11,7 +11,7 @@
  */
 import "./loadEnv"; // must stay first: loads .env before server/db reads DATABASE_URL
 import { db } from "../server/db";
-import { campaigns, campaignSessions, campaignTurnLog } from "@shared/schema";
+import { campaigns, campaignParticipants, campaignSessions, campaignTurnLog, characters } from "@shared/schema";
 import { asc, eq } from "drizzle-orm";
 
 const i = process.argv.indexOf("--find");
@@ -33,6 +33,13 @@ async function main() {
     const gates = log.filter((e: any) => e.type === "chapter_gate");
     console.log(`narrativeLog: ${log.length} entries, ${gates.length} chapter_gate entries`);
     for (const e of gates) console.log(`  ${e.timestamp ?? ""} ch${e.chapter} turnsAtGate=${e.turnsAtGate ?? "-"} — ${short(e.stakeReason ?? e.xpReason, 120)}`);
+
+    const parts = await db.select().from(campaignParticipants).where(eq(campaignParticipants.campaignId, c.id));
+    for (const pt of parts as any[]) {
+      if (!pt.characterId) continue;
+      const [ch] = await db.select().from(characters).where(eq(characters.id, pt.characterId));
+      if (ch) console.log(`party: #${ch.id} ${ch.name} (${ch.race} ${ch.class} ${ch.level}) exhaustionLevel=${(ch as any).exhaustionLevel ?? 0} hp=${ch.hitPoints}/${ch.maxHitPoints} conditions=${short((ch as any).conditions ?? null)}`);
+    }
 
     const sessions = await db.select().from(campaignSessions).where(eq(campaignSessions.campaignId, c.id)).orderBy(asc(campaignSessions.sessionNumber));
     for (const s of sessions as any[]) {
@@ -61,7 +68,10 @@ async function main() {
       const r = t.rollResult;
       if (!r || typeof r !== "object" || r.type || r.attackRoll || typeof r.dc !== "number") continue;
       n++; const pass = (r.total ?? 0) >= r.dc; if (pass) ok++;
-      console.log(`  ${String(t.createdAt).slice(0, 16)} ${pass ? "PASS" : "fail"} ${r.purpose ?? "?"}: ${r.result} ${r.modifier >= 0 ? "+" : ""}${r.modifier} = ${r.total} vs DC ${r.dc} — "${short(t.choice, 70)}"`);
+      // The server-rolled check's token carries the dice and the roll mode (advantage/disadvantage).
+      let how = "";
+      try { if (typeof r.token === "string") { const tk = JSON.parse(Buffer.from(r.token.split(".")[0], "base64url").toString()); how = ` [${tk.mode} ${JSON.stringify(tk.dice)}]`; } } catch { /* no token */ }
+      console.log(`  ${String(t.createdAt).slice(0, 16)} ${pass ? "PASS" : "fail"} ${r.purpose ?? "?"}: ${r.result} ${r.modifier >= 0 ? "+" : ""}${r.modifier} = ${r.total} vs DC ${r.dc}${how} — "${short(t.choice, 70)}"`);
     }
     console.log(`  ${ok}/${n} passed`);
   }
