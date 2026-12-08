@@ -28,10 +28,10 @@ export function dcLabel(dc: number): string {
   return best.label;
 }
 
-/** Clamp a model-proposed DC into 5..30; non-numbers become Medium (15). */
+/** Clamp a model-proposed DC into 5..30; non-numbers get the table's usual DC 12. */
 export function validateDc(raw: unknown): number {
   const n = typeof raw === "number" ? raw : parseInt(String(raw ?? ""), 10);
-  if (!Number.isFinite(n)) return 15;
+  if (!Number.isFinite(n)) return 12;
   return Math.max(5, Math.min(30, Math.round(n)));
 }
 
@@ -238,4 +238,26 @@ export function describeCheck(r: CheckResult): string {
   const parts = [dice, `${m.abilityMod >= 0 ? "+" : "−"} ${Math.abs(m.abilityMod)} ${ABILITY_ABBR[m.ability]}`];
   if (m.proficiency) parts.push(`+ ${m.proficiency} ${m.expertise ? "expertise" : m.proficient ? "proficient" : "Jack of All Trades"}`);
   return `${parts.join(" ")} = ${r.total} vs DC ${r.dc} (${r.dcLabel})`;
+}
+
+/**
+ * Skills that answer the same kind of question at a real table: a DM lets the
+ * barbarian intimidate where the script said persuade, or the rogue climb
+ * with Acrobatics. The DC doesn't change, only who rolls and how.
+ */
+const SKILL_FAMILIES: string[][] = [
+  ["persuasion", "intimidation", "deception", "performance"],
+  ["athletics", "acrobatics"],
+  ["perception", "investigation", "survival"],
+  ["insight", "perception"],
+  ["stealth", "sleight_of_hand"],
+  ["arcana", "history", "religion", "nature"],
+  ["medicine", "survival", "nature"],
+  ["animal_handling", "nature", "survival"],
+];
+export function relatedSkills(skill: string): string[] {
+  const out = new Set<string>();
+  for (const f of SKILL_FAMILIES) if (f.includes(skill)) f.forEach((s) => out.add(s));
+  out.delete(skill);
+  return Array.from(out);
 }

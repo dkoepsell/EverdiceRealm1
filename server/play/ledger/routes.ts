@@ -5,7 +5,7 @@
  */
 import type { Express } from "express";
 import { storage } from "../../storage";
-import { attitudeLabel, reputationOf } from "@shared/ledger";
+import { liveThreads, attitudeLabel, reputationOf } from "@shared/ledger";
 import { RULE_EXPLAINERS } from "@shared/rules/ruleExplainers";
 import { loadLedger } from "./store";
 import { buildRecap } from "./callbacks";
@@ -55,7 +55,8 @@ export function registerLedgerRoutes(app: Express) {
           .filter((c) => c.timesMet > 0)
           .sort((a, b) => b.lastSeenTurn - a.lastSeenTurn)
           .map((c) => ({ ...c, attitudeLabel: attitudeLabel(c.attitude), secrets: undefined })),
-        threads: ledger.threads.filter((t) => t.status === "open").sort((a, b) => b.heat - a.heat),
+        // At most three open threads, due soonest first (shared/ledger.ts liveThreads).
+        threads: liveThreads(ledger.threads),
         resolvedThreads: ledger.threads.filter((t) => t.status === "resolved").slice(-5),
         // The mystery (living-world spec): questions with their clues, answers, and what the enemy did meanwhile.
         mystery: {

@@ -6,7 +6,10 @@
  *          Inspiration available, a companion who can Help, any advantage or
  *          disadvantage that already applies). The DC stays hidden, as at a real table.
  *   POST /api/campaigns/:campaignId/roll-check
- *        body: { skill, action, useInspiration?, useHelp? }
+ *        body: { skill, action, useInspiration?, useHelp?, useSkill?, roller? }
+ *        useSkill: a related skill to roll instead (Intimidation for Persuasion...),
+ *        only from the same family as the check the DM asked for.
+ *        roller: a companion's name, to let the best-suited companion roll.
  *        → rolls on the server and returns the result + a signed token the
  *          turn routes accept in place of a client-side roll.
  *
@@ -18,7 +21,7 @@ import type { Express, Request, Response } from "express";
 import { storage } from "../../storage";
 import type { Character } from "@shared/schema";
 import {
-  type CheckCharacter, type CheckModifier, checkModifier, combineRollMode, describeCheck, dcLabel, normalizeSkill, resolveCheck, saveModifier, savingThrowAbility, validateDc,
+  type CheckCharacter, type CheckModifier, checkModifier, combineRollMode, relatedSkills, describeCheck, dcLabel, normalizeSkill, resolveCheck, saveModifier, savingThrowAbility, validateDc,
 } from "@shared/rules/checks";
 import { signRollToken } from "./rollToken";
 import { itemAdvantages } from "@shared/rules/magicItems";
@@ -53,7 +56,13 @@ interface CheckContext {
   flags: ReturnType<typeof resolveFlags>;
   /** A companion rolling their own skill (companions spec), or null for the player character. */
   actor: string | null;
+  /** Other ways to make this roll: a related skill of yours, or a companion's (best first). */
+  options: RollOption[];
 }
+
+export interface RollOption { kind: "skill" | "companion"; skill: string; name: string; label: string; total: number; current?: boolean }
+
+
 
 async function loadContext(req: Request, res: Response, skillRaw: unknown, action: unknown, dcHint: unknown): Promise<CheckContext | null> {
   if (!req.isAuthenticated?.() || !req.user) {
@@ -101,9 +110,33 @@ async function loadContext(req: Request, res: Response, skillRaw: unknown, actio
       roller = companionCheckCharacter(c);
     }
   }
-  const base = saveAbility ? saveModifier(roller, saveAbility) : checkModifier(roller, skill);
+  // The player may pick a related skill, or hand the roll to a companion (never for a saving throw).
+  const body = (req.body ?? {}) as any;
+  const useSkill = !saveAbility ? normalizeSkill(body.useSkill ?? req.query.useSkill) : null;
+  const rollSkill = useSkill && relatedSkills(skill).includes(useSkill) ? useSkill : skill;
+  const rollerWanted = !saveAbility ? normText(body.roller ?? req.query.roller) : "";
+  const companions = !saveAbility ? await loadCompanions(campaignId).catch(() => []) : [];
+  if (rollerWanted && rollerWanted !== normText(character.name)) {
+    const c = companions.find((x) => normText(x.name) === rollerWanted);
+    if (c && c.hp > 0) { actor = c.name; roller = companionCheckCharacter(c); }
+  }
+  const base = saveAbility ? saveModifier(roller, saveAbility) : checkModifier(roller, rollSkill);
   const modifier = actor ? { ...base, label: `${actor}'s ${base.label}` } : base;
   const dc = validateDc(choice?.rollDC ?? dcHint);
+
+  const options: RollOption[] = [];
+  if (!saveAbility) {
+    for (const sk of [skill, ...relatedSkills(skill)]) {
+      const m = checkModifier(character, sk);
+      options.push({ kind: "skill", skill: sk, name: character.name, label: m.label, total: m.total, current: !actor && sk === rollSkill });
+    }
+    for (const c of companions) {
+      if (c.hp <= 0) continue;
+      const m = checkModifier(companionCheckCharacter(c), skill);
+      options.push({ kind: "companion", skill, name: c.name, label: `${c.name}'s ${m.label}`, total: m.total, current: actor === c.name });
+    }
+    options.sort((a, b) => b.total - a.total);
+  }
 
   let helper: string | null = null;
   if (!storyState?.director?.helpUsed) {
@@ -120,7 +153,7 @@ async function loadContext(req: Request, res: Response, skillRaw: unknown, actio
   }
   // When a companion rolls, the player character can take the Help action for them.
   if (actor) helper = character.name;
-  return { campaignId, userId, character, session, storyState, choice, modifier, dc, helper, flags, actor };
+  return { campaignId, userId, character, session, storyState, choice, modifier, dc, helper, flags, actor, options };
 }
 
 /** Advantage/disadvantage sources that already apply, with reasons (5e: they never stack). */
@@ -129,11 +162,12 @@ function standingModifiers(ctx: CheckContext) {
   const dis: string[] = [];
   if (typeof ctx.choice?.advantage === "string" && ctx.choice.advantage) adv.push(ctx.choice.advantage);
   if (typeof ctx.choice?.disadvantage === "string" && ctx.choice.disadvantage) dis.push(ctx.choice.disadvantage);
-  const exhaustion = (ctx.character as any).exhaustionLevel ?? 0;
+  // Exhaustion is the player character's: it doesn't follow the roll to a companion.
+  const exhaustion = ctx.actor ? 0 : (ctx.character as any).exhaustionLevel ?? 0;
   if (ctx.modifier.skill.endsWith("_save")) {
     // SRD: exhaustion reaches saving throws only at level 3.
-    if (exhaustion >= 3) dis.push("Exhaustion (level 3+) gives disadvantage on saving throws");
-  } else if (exhaustion >= 1) dis.push("Exhaustion gives disadvantage on ability checks");
+    if (exhaustion >= 3) dis.push(`Exhaustion (level ${exhaustion}) gives disadvantage on saving throws`);
+  } else if (exhaustion >= 1) dis.push(`Exhaustion (level ${exhaustion}) gives disadvantage on ability checks. Each long rest removes one level`);
   // Magic items that grant advantage (Cloak of Elvenkind on Stealth, Eyes of the Eagle on Perception...).
   const owned = Array.isArray(ctx.character.equipment) ? (ctx.character.equipment as string[]) : [];
   for (const item of itemAdvantages(owned, ctx.modifier.skill)) adv.push(item);
@@ -158,6 +192,7 @@ export function registerCheckRoutes(app: Express) {
         helper: ctx.flags.inspiration ? ctx.helper : null,
         advantageReasons: adv,
         disadvantageReasons: dis,
+        options: ctx.options,
       });
     } catch (err) {
       console.error("[roll-check] preview failed:", err);
@@ -212,6 +247,7 @@ export function registerCheckRoutes(app: Express) {
         dc: result.dc,
         success: result.success,
         action,
+        reasons: result.mode === "advantage" ? adv : result.mode === "disadvantage" ? dis : [],
         issuedAt: Date.now(),
       });
       const rules = ctx.flags.rulesUnderneath ? await recordRulesFired(ctx.userId, fired) : [];

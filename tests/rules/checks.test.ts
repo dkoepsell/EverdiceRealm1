@@ -54,7 +54,7 @@ console.log('DCs');
 check('DC 13 reads Medium', dcLabel(13), 'Medium');
 check('DC 12 reads Easy', dcLabel(12), 'Easy');
 check('DC 10 Easy / 15 Medium / 20 Hard', [10, 15, 20].map(dcLabel), ['Easy', 'Medium', 'Hard']);
-check('DC clamped to 5..30', [validateDc(2), validateDc(45), validateDc('14'), validateDc('x')], [5, 30, 14, 15]);
+check('DC clamped to 5..30', [validateDc(2), validateDc(45), validateDc('14'), validateDc('x')], [5, 30, 14, 12]);
 
 console.log('advantage and disadvantage never stack');
 check('one advantage', combineRollMode(1, 0), 'advantage');

@@ -19,6 +19,9 @@ export interface EncounterState {
   objective: Objective;
   round: number;
   outcome: "won" | "lost" | null;
+  /** How many enemies the fight started with, and who led them (group morale, combat/morale.ts). */
+  size?: number;
+  leaders?: string[];
 }
 
 const NON_KILL: ObjectiveKind[] = ["escape", "protect", "hold_until", "stop_ritual", "capture", "parley"];

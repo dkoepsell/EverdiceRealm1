@@ -44,7 +44,7 @@ export function buildPromptExtras(flags: EngagementFlags, beat: Beat, character?
     choiceRules = `CHOICE REQUIREMENTS:
 ${beatPromptLine(beat)}
 - Make choices specific to this moment, never generic. Prefer things the character might say or do with what is in the scene.
-- Use real 5e terms when a roll is called for: "Charisma (Persuasion)", DC 10 easy / 15 medium / 20 hard.`;
+- Use real 5e terms when a roll is called for: "Charisma (Persuasion)". DC 12 for most checks, 10 if easy, 15 only if genuinely hard, 20 for heroic feats.`;
   }
 
   if (flags.passives && character) {

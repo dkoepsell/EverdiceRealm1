@@ -4,7 +4,8 @@
  * player has done — how a human DM avoids repetition without churning out a
  * new NPC every scene. Shared so the client Journal reads the same shapes.
  */
-export type CastStatus = "alive" | "dead" | "missing";
+/** "gone": surrendered, fled or sent away; out of the story unless the party goes after them. */
+export type CastStatus = "alive" | "dead" | "missing" | "gone";
 export type ThreadStatus = "open" | "resolved" | "abandoned";
 export type DeedTag =
   | "mercy" | "cruelty" | "cunning" | "bravery" | "greed" | "loyalty"
@@ -29,6 +30,8 @@ export interface CastMember {
   secrets: string[];
   promisesMade: string[];
   timesMet: number;
+  /** Where things stand with them now, one line ("travels with the party", "confessed, let go"). */
+  standing?: string;
 }
 
 export interface Thread {
@@ -38,6 +41,27 @@ export interface Thread {
   status: ThreadStatus;
   /** 0..3: how pressing it is. */
   heat: number;
+  /** A deadline: the turn it comes due, and what happens then ("the execution at dawn"). */
+  dueTurn?: number | null;
+  dueLabel?: string | null;
+}
+
+/** At most this many threads are open at once: a new one waits until one resolves. */
+export const MAX_OPEN_THREADS = 3;
+
+/** The open threads that matter now, at most MAX_OPEN_THREADS: due soonest, then hottest, then newest. */
+export function liveThreads(threads: Thread[]): Thread[] {
+  return threads
+    .filter((t) => t.status === "open")
+    .sort((a, b) => (a.dueTurn ?? 1e9) - (b.dueTurn ?? 1e9) || b.heat - a.heat || b.openedTurn - a.openedTurn)
+    .slice(0, MAX_OPEN_THREADS);
+}
+
+/** "due now", "due next scene", "due in 3 scenes" for a thread with a deadline, at the coming turn. */
+export function dueWords(t: Pick<Thread, "dueTurn">, turn: number): string | null {
+  if (t.dueTurn == null) return null;
+  const left = t.dueTurn - turn;
+  return left <= 0 ? "due now" : left === 1 ? "due next scene" : `due in ${left} scenes`;
 }
 
 export interface Deed {

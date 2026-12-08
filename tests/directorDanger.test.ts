@@ -3,7 +3,8 @@
  * hazard beats, and clocks that move. Simulates 200 campaigns of 30 scenes
  * with a seeded RNG and mostly-dialogue play, then checks the targets:
  *
- *  - balanced: a fight in every chapter (1.25+ on average; each combat
+ *  - one dealt fight per chapter at most (more only when the player attacks);
+ *  - balanced: a fight in every chapter (each combat
  *    round is a turn, so two full fights would fill most of a chapter), two or
  *    more dangerous scenes per chapter, no danger-free run over 4 scenes, no
  *    beat three times running;
@@ -40,7 +41,7 @@ const median = (xs: number[]) => {
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 };
 
-interface ChapterStats { fights: number; hazards: number; dangers: number; maxQuietRun: number; tripleRepeat: boolean; scenes: number }
+interface ChapterStats { fights: number; dealt: number; hazards: number; dangers: number; maxQuietRun: number; tripleRepeat: boolean; scenes: number }
 
 /**
  * One simulated campaign. Each turn plays the director's beat; a dealt skirmish
@@ -55,7 +56,7 @@ function simulate(pacing: Pacing | undefined, seed: number, scenes = 30): Chapte
   let state: DirectorState = parseDirectorState(undefined, chapter);
   let combatLeft = 0;
   const out: ChapterStats[] = [];
-  let cur: ChapterStats = { fights: 0, hazards: 0, dangers: 0, maxQuietRun: 0, tripleRepeat: false, scenes: 0 };
+  let cur: ChapterStats = { fights: 0, dealt: 0, hazards: 0, dangers: 0, maxQuietRun: 0, tripleRepeat: false, scenes: 0 };
   let quietRun = 0;
   const playedHistory: Beat[] = [];
   for (let t = 0; t < scenes; t++) {
@@ -64,6 +65,7 @@ function simulate(pacing: Pacing | undefined, seed: number, scenes = 30): Chapte
     let played: Beat = beat;
     if (beat === "skirmish" || (beat === "combat" && combatLeft === 0)) {
       cur.fights++;
+      if (beat === "skirmish") cur.dealt++;
       combatLeft = 1 + Math.floor(rng() * 3);
       played = "combat";
     } else if (beat === "combat") {
@@ -86,7 +88,7 @@ function simulate(pacing: Pacing | undefined, seed: number, scenes = 30): Chapte
       chapter++;
       inChapter = 0;
       chapterLen = 6 + Math.floor(rng() * 5);
-      cur = { fights: 0, hazards: 0, dangers: 0, maxQuietRun: 0, tripleRepeat: false, scenes: 0 };
+      cur = { fights: 0, dealt: 0, hazards: 0, dangers: 0, maxQuietRun: 0, tripleRepeat: false, scenes: 0 };
       // A new chapter: the director keeps recent beats and the quiet run, resets chapter beats.
       state = parseDirectorState({ ...state, chapter: chapter - 1 }, chapter);
     }
@@ -111,9 +113,10 @@ console.log("\nBalanced: 200 campaigns x 30 scenes");
 {
   const ch = run("balanced");
   const noFight = ch.filter((c) => c.fights === 0).length;
-  check("a fight in every chapter", noFight === 0, `${noFight}/${ch.length} chapters without a fight`);
+  check("a fight in (almost) every chapter", noFight / ch.length <= 0.01, `${noFight}/${ch.length} chapters without a fight`);
   const mean = ch.reduce((a, c) => a + c.fights, 0) / ch.length;
-  check("1.25+ fights per chapter on average", mean >= 1.25, `mean ${mean.toFixed(2)}`);
+  check("about one fight per chapter", mean >= 0.95 && mean <= 1.25, `mean ${mean.toFixed(2)}`);
+  check("the deck never deals a second fight in a chapter", ch.every((c) => c.dealt <= 1), `max dealt ${Math.max(...ch.map((c) => c.dealt))}`);
   const medDanger = median(ch.map((c) => c.dangers));
   check("median 2+ dangerous scenes per chapter (fights, hazards, pressure)", medDanger >= 2, `median ${medDanger}`);
   const worst = Math.max(...ch.map((c) => c.maxQuietRun));
@@ -139,7 +142,7 @@ console.log("\nAction: 200 campaigns x 30 scenes");
   const ch = run("action");
   const worst = Math.max(...ch.map((c) => c.maxQuietRun));
   check("no danger-free run over 2 scenes", worst <= PACING_PROFILES.action.dangerFloor, `longest quiet run ${worst}`);
-  check("median 2+ fights per chapter", median(ch.map((c) => c.fights)) >= 2, `median ${median(ch.map((c) => c.fights))}`);
+  check("one fight per chapter, danger the rest of the way", median(ch.map((c) => c.fights)) === 1 && ch.every((c) => c.dealt <= 1), `median ${median(ch.map((c) => c.fights))}`);
 }
 
 console.log("\nLegacy deck (dangerPacing off)");

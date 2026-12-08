@@ -8,6 +8,7 @@ import type { EngagementFlags } from "@shared/engagementFlags";
 import {
   type Clock, type VillainNow, clockNearFull, clocksPromptLine, fireFullClock, parseClocks, tickClocks, villainNow,
 } from "../clocks";
+import { applyMorale, isLeader } from "./morale";
 import {
   type EncounterState, assignObjective, checkMorale, evaluateEncounter, looksLikeEscape, objectivePromptLine,
 } from "../encounters";
@@ -71,9 +72,17 @@ export function midTurn(
   const enemies = all.filter((c) => c?.type === "enemy" || c?.type === "boss");
   let encounter: EncounterState = prev?.encounter && !prev.encounter.outcome
     ? { ...prev.encounter, round: (prev.encounter.round ?? 0) + 1 }
-    : { objective: assignObjective({ isBoss: enemies.some((e) => e.type === "boss"), rng: ctx.rng }), round: 0, outcome: null };
+    : {
+      objective: assignObjective({ isBoss: enemies.some((e) => e.type === "boss"), rng: ctx.rng }), round: 0, outcome: null,
+      size: enemies.length, leaders: enemies.filter((e) => isLeader(e)).map((e) => e.name),
+    };
   const notes: string[] = [];
-  const afterMorale = checkMorale(enemies, ctx.rng ? () => 1 + Math.floor(ctx.rng!() * 20) : undefined);
+  // Each bloodied creature's own nerve (checkMorale), then the group's: a fallen leader or half
+  // their number gone breaks the rest (DMG "Morale"). This is what keeps fights to a few rounds.
+  const individual = checkMorale(enemies, ctx.rng ? () => 1 + Math.floor(ctx.rng!() * 20) : undefined);
+  const group = applyMorale(individual as any, { fightSize: encounter.size ?? enemies.length, leadersAtStart: encounter.leaders ?? [] });
+  const afterMorale = group.combatants as typeof individual;
+  if (group.broke.length) notes.push(`The rest break because ${group.reason}.`);
   for (const e of afterMorale) {
     const before = enemies.find((x) => x.name === e.name);
     if (before && before.status !== e.status && (e.status === "fled" || e.status === "surrendered")) notes.push(`${e.name} ${e.status === "fled" ? "breaks and flees" : "throws down its weapon and surrenders"}.`);
