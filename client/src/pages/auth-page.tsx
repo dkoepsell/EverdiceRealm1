@@ -52,8 +52,9 @@ type RegisterFormValues = z.infer<typeof registerSchema>;
 export default function AuthPage() {
   const [activeTab, setActiveTab] = useState(() => {
     // Visitors arriving from the guest demo should land on Register.
-    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("from") === "demo") {
-      return "register";
+    if (typeof window !== "undefined") {
+      const q = new URLSearchParams(window.location.search);
+      if (q.get("from") === "demo" || q.get("tab") === "register") return "register";
     }
     return "login";
   });
@@ -90,8 +91,20 @@ export default function AuthPage() {
 
   // If user is already logged in, redirect appropriately.
   // New users go to the guided first-run funnel, returning users to dashboard.
+  // Where to go after signing in, when a page sent the visitor here (e.g. the Barrow
+  // Mouth hand-off): a same-site path only, never another origin.
+  const nextPath = (() => {
+    if (typeof window === "undefined") return null;
+    const n = new URLSearchParams(window.location.search).get("next");
+    return n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : null;
+  })();
+
   useEffect(() => {
     if (user) {
+      if (nextPath) {
+        navigate(nextPath);
+        return;
+      }
       if (isNewRegistration) {
         // Link the guest-demo session to this new account so conversion is
         // measurable (fixes demo_analytics.converted_user_id never being set).
@@ -115,7 +128,7 @@ export default function AuthPage() {
         navigate("/");
       }
     }
-  }, [user, navigate, isNewRegistration]);
+  }, [user, navigate, isNewRegistration, nextPath]);
   
   // If the user is logged in, don't render the auth page
   if (user) {

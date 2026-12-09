@@ -75,15 +75,18 @@ export interface OnboardingState {
   dmStarted?: boolean;
   /** Expansions an admin granted, and the player's own on/off switch (shared/expansions.ts). */
   expansions?: ExpansionsState;
+  /** The hero this player brought in from The Barrow Mouth (shared/barrow.ts), once claimed. */
+  barrow?: { claimedAt: string; characterId: number; npcIds: number[]; campaignId?: number | null };
 }
 
 /**
  * Keys a player may not set through the generic onboarding PATCH. Expansions
- * are granted by an admin and switched through their own route.
+ * are granted by an admin and switched through their own route; the barrow
+ * claim is written only by the claim route.
  */
 export function stripProtectedOnboarding(patch: unknown): Partial<OnboardingState> {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) return {};
-  const { expansions: _ignored, ...rest } = patch as OnboardingState;
+  const { expansions: _ignored, barrow: _claim, ...rest } = patch as OnboardingState;
   return rest;
 }
 

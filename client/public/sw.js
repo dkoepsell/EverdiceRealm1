@@ -41,6 +41,8 @@ self.addEventListener('fetch', (event) => {
 
   if (event.request.method !== 'GET') return;
   if (url.pathname.startsWith('/api/')) return;
+  // The Barrow Mouth's scripts aren't content-hashed: never cache-first them.
+  if (url.pathname.startsWith('/barrow/')) return;
 
   // HTML / navigations: NETWORK-FIRST so new deploys always show up. Cache-first
   // here was the bug that pinned users to a stale index.html (and thus stale
