@@ -144,6 +144,7 @@ import { mergeOnboardingState, parseOnboardingState, stripProtectedOnboarding } 
 import { updateFallen } from "@shared/rules/fallen";
 import { registerFallenRoutes } from "./play/fallen/routes";
 import { registerExpansionRoutes } from "./play/expansions/routes";
+import { registerBarrowRoutes } from "./play/barrow/routes";
 import { assignRolledScores, defaultSkillProficiencies } from "@shared/rules/proficiencies";
 import { markViewing, resolvePrefs, scheduleTurnAlert, type TurnAlertDeps } from "./lib/turnAlerts";
 import { sendEmail as sendTransactionalEmail, isEmailConfigured as emailIsConfigured, appBaseUrl as emailBaseUrl } from "./lib/email";
@@ -1776,6 +1777,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerCheckRoutes(app);
   registerFallenRoutes(app);
   registerExpansionRoutes(app);
+  registerBarrowRoutes(app);
   registerLedgerRoutes(app);
   registerTableRoutes(app);
   registerCompanionRoutes(app);

@@ -28,7 +28,8 @@ export function serveStatic(app: Express) {
       maxAge: "1y",
       immutable: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith(".html")) {
+        // The Barrow Mouth (client/public/barrow) isn't content-hashed: never cache it as immutable.
+        if (filePath.endsWith(".html") || /[\\/]barrow[\\/]/.test(filePath)) {
           res.setHeader("Cache-Control", "no-cache");
         }
       },

@@ -170,6 +170,21 @@ export default function LandingPage() {
                         ? "You've tried the demo! Create a free account to continue your adventures."
                         : "No signup required. Jump straight into a quest."}
                     </p>
+
+                    {/* New to D&D: a short 3D adventure first, then the hero comes into Everdice. */}
+                    <a href="/barrow/" data-testid="link-play-barrow">
+                      <Button
+                        size="lg"
+                        variant="outline"
+                        className="text-base px-8 py-6 font-semibold border-amber-500/60 text-amber-300 hover:bg-amber-500/10"
+                      >
+                        <Swords className="mr-2 h-5 w-5" />
+                        New to D&amp;D? Play The Barrow Mouth in 3D
+                      </Button>
+                    </a>
+                    <p className="text-xs text-muted-foreground/70 -mt-1">
+                      Walk a village, talk to anyone, fight with real 5e rules. Then take your hero into Everdice.
+                    </p>
                     
                     <div className="flex items-center gap-3 mt-2">
                       <Link href="/auth">

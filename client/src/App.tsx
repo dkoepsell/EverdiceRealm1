@@ -29,6 +29,7 @@ import { useClickTracking } from "@/hooks/use-click-tracking";
 import NotFound from "@/pages/not-found";
 import LandingPage from "@/pages/landing";
 import AuthPage from "@/pages/auth-page";
+const BarrowClaimPage = lazy(() => import("@/pages/barrow-claim"));
 
 const Dashboard = lazy(() => import("@/pages/dashboard"));
 const Characters = lazy(() => import("@/pages/characters"));
@@ -138,6 +139,8 @@ function Router() {
             <Route path="/blog" component={BlogPage} />
             <Route path="/legal" component={LegalPage} />
             <Route path="/auth" component={AuthPage} />
+            {/* The Barrow Mouth (client/public/barrow) hands its hero over here. */}
+            <Route path="/barrow-claim" component={BarrowClaimPage} />
             {/* Invite links land here; the invitee picks their own character */}
             <Route path="/join/:code" component={JoinCampaign} />
             <Route path="/join-campaign/:code" component={JoinCampaign} />
