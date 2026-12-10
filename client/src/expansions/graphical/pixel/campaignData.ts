@@ -11,6 +11,7 @@ import type { TacticalGrid } from "@shared/rules/grid";
 import { SCENE_LABEL, type SceneFigure } from "./scenes";
 import { rememberHere, sameName, whatIsHere, whoIsHere, type CastMember, type PresentNpc } from "./present";
 import { LIGHT_LABEL, resolvePlace, type ExplorationData, type WorldLocationLite } from "./place";
+import { isPlaceholderRoomName } from "@shared/dungeonMapPick";
 
 export interface CampaignSceneProps {
   location: string;
@@ -99,7 +100,8 @@ export function useCampaignSceneData(p: CampaignSceneProps) {
   const foeKey = foes.map((m) => `${m.name}:${m.hpPct?.toFixed(2)}:${m.out ? 1 : 0}`).join("|");
   const tiled = !!(p.localMap && Array.isArray(p.localMap.tiles) && p.localMap.tiles.length && p.localMap.playerPosition);
   const mapKey = tiled ? `${p.localMap!.playerPosition!.x},${p.localMap!.playerPosition!.y}:${(p.localMap!.entities ?? []).length}:${p.localMap!.tiles.reduce((n, row) => n + row.filter((t) => t?.explored).length, 0)}:${p.localMap!.lighting ?? ""}` : "";
-  const title = tiled ? (p.localMap!.currentRoom?.name || p.location || p.localMap!.name || "") : (place.name || SCENE_LABEL[kind]);
+  const roomName = isPlaceholderRoomName(p.localMap?.currentRoom?.name) ? "" : p.localMap!.currentRoom!.name;
+  const title = tiled ? (roomName || p.location || p.localMap!.name || "") : (place.name || SCENE_LABEL[kind]);
   const subtitle = `${tiled ? "Local map · " : place.terrain ? `${place.terrain} · ` : ""}${place.timeSource === "not recorded" ? "time not recorded" : LIGHT_LABEL[place.light]}`;
   const titleTip = tiled
     ? "Drawn tile for tile from the campaign's local map, around the party's square. It moves when the story moves you."

@@ -227,6 +227,7 @@ import { randomUUID, createHash } from "crypto";
 import { normalizeCampaignLength, chaptersForLength, pacingForLength } from "@shared/rules/campaignLength";
 import { logServerEventAsync } from "./lib/activityLog";
 import { choiceIndexOf } from "./lib/turnTelemetry";
+import { findMapForLocation, isPlaceholderRoomName } from "@shared/dungeonMapPick";
 
 // Lazy AI proxy — resolves at first use so the module loads without crashing when
 // OPENAI_API_KEY is absent. Prefers Anthropic if configured. Chat-completion routes that
@@ -10026,12 +10027,18 @@ Return your response as a JSON object with these fields:
       if (location) {
         // Find map for specific location
         const maps = await storage.getCampaignDungeonMaps(campaignId);
-        const locationMap = maps.find(m => 
-          m.mapName.toLowerCase().includes(location.toLowerCase()) ||
-          location.toLowerCase().includes(m.mapName.toLowerCase())
-        );
+        const locationMap = findMapForLocation(maps, location);
         if (!locationMap) {
           return res.status(404).json({ message: "No dungeon map found for this location" });
+        }
+        // The map on screen is the one the story reads and writes (they use the active
+        // map), so make it the active one — else the scene and the narration drift apart.
+        if (!locationMap.isActive) {
+          for (const m of maps) {
+            if (m.isActive && m.id !== locationMap.id) await storage.updateCampaignDungeonMap(m.id, { isActive: false });
+          }
+          const activated = await storage.updateCampaignDungeonMap(locationMap.id, { isActive: true });
+          return res.json(activated ?? locationMap);
         }
         return res.json(locationMap);
       }
@@ -18368,7 +18375,7 @@ DUNGEON MAP STATE (CRITICAL - Your narrative MUST accurately describe this envir
 
 CURRENT LOCATION:
 - Position: (${playerPos.x}, ${playerPos.y})
-- Room Name: ${mapData.currentRoom?.name || 'Unknown Chamber'}
+- Room Name: ${isPlaceholderRoomName(mapData.currentRoom?.name) ? '(not yet named: name it from the story)' : mapData.currentRoom.name}
 - Room Description: ${currentRoomDesc}
 - Lighting: ${lighting}
 - Visible Features: ${featuresList}
@@ -21316,7 +21323,11 @@ ${cachedNarrative}
             
             // Update room info in map metadata
             mapData.entities = newEntities;
-            mapData.currentRoom = dungeonState.currentRoom;
+            // A placeholder name ("Unknown Chamber") is not a name: keep the room's real one.
+            const roomName = isPlaceholderRoomName(dungeonState.currentRoom.name)
+              ? (isPlaceholderRoomName(mapData.currentRoom?.name) ? undefined : mapData.currentRoom.name)
+              : dungeonState.currentRoom.name;
+            mapData.currentRoom = { ...dungeonState.currentRoom, name: roomName };
             mapData.exits = dungeonState.exits || [];
             mapData.lighting = dungeonState.lighting || 'dim';
             mapData.dangerLevel = dungeonState.dangerLevel || 'medium';
