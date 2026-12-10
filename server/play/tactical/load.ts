@@ -2,6 +2,7 @@
  * Loading the party for a campaign's battle map: every seated character and
  * every active companion or ally, with their speed and reach.
  */
+import { isDungeonPlace } from "@shared/dungeonMapPick";
 import { storage } from "../../storage";
 import type { TacticalGrid } from "@shared/rules/grid";
 import { weaponReach } from "@shared/rules/grid";
@@ -62,6 +63,9 @@ export async function campaignGrid(campaignId: number, storyState: any): Promise
  * active map. Its tiles, the party's square and its lighting word.
  */
 export async function localMapFor(campaignId: number, place: string): Promise<LocalMapLite | null> {
+  // Outside a dungeon a generated grid of rooms is not the place: fight on a map
+  // set from the story (a street, a hall, a clearing) instead.
+  if (!isDungeonPlace(place)) return null;
   try {
     const maps = await storage.getCampaignDungeonMaps(campaignId);
     const p = place.toLowerCase();

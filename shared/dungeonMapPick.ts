@@ -41,3 +41,15 @@ export function isPlaceholderRoomName(name: string | null | undefined): boolean 
     || n === "unknown"
     || n.startsWith("room or area name");
 }
+
+/** Is this place one a dungeon map describes — underground or walled-in rooms and
+ *  passages? A city, a tavern, a hall, a forest is not: there the story says what the
+ *  place is, and a generated dungeon map must neither be drawn nor bind the narration.
+ *  Read from the place name (the story's location), not the narration. */
+export function isDungeonPlace(location: string | null | undefined): boolean {
+  const s = String(location ?? "").trim();
+  if (!s) return false;
+  return DUNGEON_WORDS.test(s.toLowerCase());
+}
+// Any of these anywhere in the name wins: "Vault beneath the Hall" is a vault, not a hall.
+const DUNGEON_WORDS = /\b(dungeons?|crypts?|tombs?|catacombs?|ossuar(y|ies)|mausoleums?|barrows?|undercrofts?|sewers?|drains?|cisterns?|caves?|caverns?|grottos?|tunnels?|mines?|underdark|labyrinths?|chambers?|vaults?|cellars?|corridors?|passages?|prisons?|cells?|lairs?|oubliettes?|depths)\b/;

@@ -1,4 +1,5 @@
 import { useTurnChime } from "@/hooks/use-turn-chime";
+import { isDungeonPlace } from "@shared/dungeonMapPick";
 import { HealthStrip } from "@/components/play/HealthStrip";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { LevelUpButton } from "@/components/character/LevelUpDialog";
@@ -1366,11 +1367,13 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
   
   // Auto-generate map when entering a new level with no existing map
   useEffect(() => {
-    if (mapNotFound && !dungeonMapLoading && !isGeneratingMap && !dungeonMapData && mapLocationKey) {
+    // Only a dungeon gets a generated map of rooms and corridors; a city, inn or forest
+    // is drawn from the story instead (a grid of chambers there made the scene a dungeon).
+    if (mapNotFound && !dungeonMapLoading && !isGeneratingMap && !dungeonMapData && mapLocationKey && isDungeonPlace(currentLocation)) {
       // No map found for this level - auto-generate one
       handleGenerateMap();
     }
-  }, [mapNotFound, dungeonMapLoading, isGeneratingMap, dungeonMapData, mapLocationKey]);
+  }, [mapNotFound, dungeonMapLoading, isGeneratingMap, dungeonMapData, mapLocationKey, currentLocation]);
   
   // Sync combat entities (enemies and party) to dungeon map
   useEffect(() => {
@@ -4151,7 +4154,7 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                       }))}
                       me={activeCharacter?.name}
                       campaignId={campaign.id}
-                      localMap={dungeonMapData as any}
+                      localMap={isDungeonPlace(currentLocation) ? (dungeonMapData as any) : null}
                       cast={(campaignNpcs || []).filter((cn: any) => cn?.npc?.name || cn?.name).map((cn: any) => ({
                         name: cn.npc?.name ?? cn.name,
                         role: cn.role,
