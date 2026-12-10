@@ -227,7 +227,7 @@ import { randomUUID, createHash } from "crypto";
 import { normalizeCampaignLength, chaptersForLength, pacingForLength } from "@shared/rules/campaignLength";
 import { logServerEventAsync } from "./lib/activityLog";
 import { choiceIndexOf } from "./lib/turnTelemetry";
-import { findMapForLocation, isPlaceholderRoomName } from "@shared/dungeonMapPick";
+import { findMapForLocation, isPlaceholderRoomName, isDungeonPlace } from "@shared/dungeonMapPick";
 
 // Lazy AI proxy — resolves at first use so the module loads without crashing when
 // OPENAI_API_KEY is absent. Prefers Anthropic if configured. Chat-completion routes that
@@ -18114,8 +18114,12 @@ Example: [{"text":"Sneak past","description":"Use shadows to avoid detection","d
       let currentMapState = "";
       let dungeonMaps = await storage.getCampaignDungeonMaps(campaignId);
       const activeMap = dungeonMaps.find((m: any) => m.isActive) || dungeonMaps[0];
+      // A dungeon map binds the narration only in a dungeon. In a city, an inn, a hall or
+      // the wilds the story says what the place is; a generated grid of rooms and
+      // corridors there turned every scene into a dark chamber.
+      const inDungeonPlace = isDungeonPlace(currentLocation);
       
-      if (activeMap && activeMap.mapData) {
+      if (inDungeonPlace && activeMap && activeMap.mapData) {
         const mapData = typeof activeMap.mapData === 'string' ? JSON.parse(activeMap.mapData) : activeMap.mapData;
         const playerPos = mapData.playerPosition || { x: 4, y: 4 };
         const currentTile = mapData.tiles?.[playerPos.y]?.[playerPos.x];
@@ -20803,7 +20807,7 @@ ${cachedNarrative}
         console.error("Failed to fetch map for return:", e);
       }
       
-      if (movementOccurred) {
+      if (movementOccurred && inDungeonPlace) {
         console.log(`Processing movement - AI movement: ${hasAIMovement}, Detected movement: ${hasDetectedMovement}, Location changed: ${locationChanged} (${prevLocationName} -> ${newLocationName}), Direction: ${effectiveDirection}`);
         try {
           // Get the current dungeon map for this campaign - use flexible location matching
@@ -21281,7 +21285,7 @@ ${cachedNarrative}
       const preservedPlayerPosition = updatedMapData?.playerPosition;
       
       const dungeonState = storyAdvancement.dungeonState;
-      if (dungeonState && dungeonState.currentRoom) {
+      if (inDungeonPlace && dungeonState && dungeonState.currentRoom) {
         try {
           const allMaps = await storage.getCampaignDungeonMaps(campaignId);
           let dungeonMap = allMaps.find(m => m.isActive) || allMaps[0];
@@ -21380,7 +21384,7 @@ ${cachedNarrative}
       
       // Process AI's mapModifications to update tile narrative data
       const mapModifications = storyAdvancement.mapModifications;
-      if (mapModifications && Array.isArray(mapModifications) && mapModifications.length > 0) {
+      if (inDungeonPlace && mapModifications && Array.isArray(mapModifications) && mapModifications.length > 0) {
         try {
           const allMaps = await storage.getCampaignDungeonMaps(campaignId);
           let dungeonMap = allMaps.find(m => m.isActive) || allMaps[0];

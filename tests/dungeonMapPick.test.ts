@@ -22,3 +22,11 @@ assert.ok(isPlaceholderRoomName(undefined));
 assert.ok(isPlaceholderRoomName("Room or area name matching the narrative location"));
 assert.ok(!isPlaceholderRoomName("Archive beneath the Weavers' Hall"));
 console.log("dungeonMapPick: all passed");
+
+// Only real dungeons get a binding dungeon map.
+import { isDungeonPlace } from "../shared/dungeonMapPick";
+for (const p of ["Everdawn City, The Heartlands", "The Weavers' Hall", "The Gilded Flagon Inn", "Thornwood Forest", "Market Square", "", null])
+  assert.ok(!isDungeonPlace(p as any), `not a dungeon: ${p}`);
+for (const p of ["The Sunken Crypt", "Vault beneath the Hall", "Goblin Caves", "Old City Sewers", "Dungeon of Ash - Level 2", "The Hidden Chamber"])
+  assert.ok(isDungeonPlace(p), `a dungeon: ${p}`);
+console.log("isDungeonPlace: all passed");
