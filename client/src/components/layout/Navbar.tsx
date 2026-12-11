@@ -111,7 +111,7 @@ export default function Navbar() {
   const publicLinks = [
     { name: "Play", path: "/auth", icon: Play },
     { name: "Run a Game", path: "/auth", icon: Compass },
-    { name: "Learn", path: "/how-it-works", icon: BookOpen },
+    { name: "Learn to Play", path: "/learn", icon: BookOpen },
     { name: "Blog", path: "/blog", icon: Newspaper },
   ];
 

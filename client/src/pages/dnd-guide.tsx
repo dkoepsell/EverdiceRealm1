@@ -6,7 +6,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { InlineTip } from "@/components/learning/DnDRulesGuide";
 import { 
   BookOpen, 
-  DiceD20, 
+  Dices, 
   Scroll, 
   Swords, 
   Shield, 
@@ -215,7 +215,7 @@ function GettingStartedContent() {
       <Card>
         <CardHeader>
           <CardTitle className="text-xl font-fantasy flex items-center">
-            <DiceD20 className="mr-2 h-5 w-5" />
+            <Dices className="mr-2 h-5 w-5" />
             Understanding Dice Notation
           </CardTitle>
         </CardHeader>

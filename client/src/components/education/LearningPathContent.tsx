@@ -6,6 +6,7 @@ import { Progress } from "@/components/ui/progress";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/hooks/use-auth";
 import { 
   BookOpen, 
   CheckCircle2, 
@@ -1157,6 +1158,8 @@ export function LearningPathContent({ pathId }: LearningPathContentProps) {
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [quizSubmitted, setQuizSubmitted] = useState<Record<string, boolean>>({});
   const { toast } = useToast();
+  // Lessons are open to visitors; badges are saved to an account, so only award them when signed in.
+  const { user } = useAuth();
 
   const currentPath = LEARNING_PATHS_DATA.find(p => p.id === selectedPath);
   const currentLesson = currentPath?.lessons[currentLessonIndex];
@@ -1169,7 +1172,7 @@ export function LearningPathContent({ pathId }: LearningPathContentProps) {
       
       const isPathComplete = currentPath && newCompletedLessons.size === currentPath.lessons.length;
       
-      if (isPathComplete && selectedPath) {
+      if (isPathComplete && selectedPath && user) {
         const badgeName = PATH_TO_BADGE[selectedPath];
         if (badgeName) {
           try {

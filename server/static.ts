@@ -1,6 +1,7 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
+import { renderIndexHtml } from "./seo";
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -23,8 +24,13 @@ export function serveStatic(app: Express) {
 
   // Content-hashed assets (Vite emits e.g. index-a1b2c3.js) are safe to cache
   // forever. index.html must NOT be cached — it references the hashed files.
+  // Read once; each page gets its own title and description written in (server/seo.ts).
+  const indexTemplate = fs.readFileSync(path.resolve(distPath, "index.html"), "utf-8");
+
   app.use(
     express.static(distPath, {
+      // "/" goes through the catch-all below so it gets its page tags too.
+      index: false,
       maxAge: "1y",
       immutable: true,
       setHeaders: (res, filePath) => {
@@ -36,8 +42,8 @@ export function serveStatic(app: Express) {
     }),
   );
 
-  app.use("*", (_req, res) => {
+  app.use("*", (req, res) => {
     res.setHeader("Cache-Control", "no-cache");
-    res.sendFile(path.resolve(distPath, "index.html"));
+    res.type("html").send(renderIndexHtml(indexTemplate, req.originalUrl));
   });
 }

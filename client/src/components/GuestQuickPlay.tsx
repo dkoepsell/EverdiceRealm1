@@ -7,6 +7,15 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { ContextualHint } from "@/components/ui/contextual-hint";
 import { InlineHelp } from "@/components/ui/help-tooltip";
 import { HowToPlayPanel } from "@/components/ui/how-to-play-panel";
+import {
+  abilityRows,
+  planDemoRoll,
+  resolveDemoRoll,
+  signed,
+  type DemoHeroStats,
+  type DemoRoll,
+} from "@shared/rules/demoRolls";
+import { SKILL_LABELS } from "@shared/rules/checks";
 import { 
   Sparkles, 
   ChevronLeft, 
@@ -47,7 +56,8 @@ interface CharacterTemplate {
   hitPoints: number;
   armorClass: number;
   level: number;
-  abilities: { name: string; bonus: number }[];
+  /** Full SRD 5.1 level 1 build: six scores, skill proficiencies. Rolls read from here. */
+  stats: DemoHeroStats;
   traits: string[];
 }
 
@@ -70,9 +80,13 @@ interface StoryScene {
   atmosphere: string;
   sceneType: "exploration" | "social" | "discovery" | "combat";
   choices?: { id: string; text: string; icon: any }[];
-  requiresRoll?: { type: string; dc: number; skill: string };
+  requiresRoll?: DemoRoll;
   outcomeSuccess?: string;
   outcomeFailure?: string;
+  /** Hit points the hero loses when the roll fails. */
+  damageOnFailure?: number;
+  /** Replaces the final scene when the roll fails, so a failure changes how the story ends. */
+  failureEnding?: { title: string; location: string; narrative: string; atmosphere: string };
 }
 
 const CHARACTER_TEMPLATES: CharacterTemplate[] = [
@@ -85,13 +99,15 @@ const CHARACTER_TEMPLATES: CharacterTemplate[] = [
     color: "from-red-500 to-orange-500",
     bgColor: "bg-red-950/40",
     description: "A battle-hardened veteran with unmatched combat prowess",
+    // Human (+1 to every score) on the standard array. Chain mail (AC 16) + Defense style (+1).
     hitPoints: 12,
-    armorClass: 16,
+    armorClass: 17,
     level: 1,
-    abilities: [
-      { name: "Strength", bonus: 3 },
-      { name: "Constitution", bonus: 2 }
-    ],
+    stats: {
+      level: 1, class: "Fighter",
+      strength: 16, dexterity: 14, constitution: 15, intelligence: 9, wisdom: 13, charisma: 11,
+      skills: ["athletics", "intimidation"],
+    },
     traits: ["Second Wind", "Fighting Style: Defense"]
   },
   {
@@ -103,13 +119,15 @@ const CHARACTER_TEMPLATES: CharacterTemplate[] = [
     color: "from-purple-500 to-indigo-500",
     bgColor: "bg-purple-950/40",
     description: "A scholarly mage who bends reality with arcane mastery",
-    hitPoints: 8,
-    armorClass: 12,
+    // High elf (+2 Dex, +1 Int) on the standard array. No armor: AC 10 + Dex.
+    hitPoints: 7,
+    armorClass: 13,
     level: 1,
-    abilities: [
-      { name: "Intelligence", bonus: 3 },
-      { name: "Wisdom", bonus: 2 }
-    ],
+    stats: {
+      level: 1, class: "Wizard",
+      strength: 8, dexterity: 16, constitution: 13, intelligence: 16, wisdom: 12, charisma: 10,
+      skills: ["arcana", "history", "perception"],
+    },
     traits: ["Arcane Recovery", "Spellcasting"]
   },
   {
@@ -121,13 +139,15 @@ const CHARACTER_TEMPLATES: CharacterTemplate[] = [
     color: "from-yellow-500 to-amber-500",
     bgColor: "bg-yellow-950/40",
     description: "A holy warrior sworn to protect the innocent",
-    hitPoints: 11,
+    // Human (+1 to every score) on the standard array. Chain mail + shield.
+    hitPoints: 12,
     armorClass: 18,
     level: 1,
-    abilities: [
-      { name: "Charisma", bonus: 3 },
-      { name: "Strength", bonus: 2 }
-    ],
+    stats: {
+      level: 1, class: "Paladin",
+      strength: 16, dexterity: 11, constitution: 14, intelligence: 9, wisdom: 13, charisma: 15,
+      skills: ["athletics", "persuasion"],
+    },
     traits: ["Divine Sense", "Lay on Hands"]
   },
   {
@@ -139,14 +159,17 @@ const CHARACTER_TEMPLATES: CharacterTemplate[] = [
     color: "from-slate-400 to-zinc-500",
     bgColor: "bg-slate-900/60",
     description: "A cunning operative who thrives in the shadows",
+    // Lightfoot halfling (+2 Dex, +1 Cha) on the standard array. Leather armor: AC 11 + Dex.
     hitPoints: 9,
     armorClass: 14,
     level: 1,
-    abilities: [
-      { name: "Dexterity", bonus: 3 },
-      { name: "Intelligence", bonus: 2 }
-    ],
-    traits: ["Sneak Attack", "Thieves' Cant"]
+    stats: {
+      level: 1, class: "Rogue",
+      strength: 8, dexterity: 17, constitution: 12, intelligence: 14, wisdom: 10, charisma: 14,
+      skills: ["stealth", "sleight_of_hand", "deception", "insight"],
+      features: [{ id: "expertise", choices: ["stealth", "thieves_tools"] }],
+    },
+    traits: ["Expertise", "Sneak Attack", "Thieves' Cant"]
   }
 ];
 
@@ -208,9 +231,16 @@ function generateStoryScenes(characterClass: string, theme: string): StoryScene[
           narrative: "The statue gestures, and the floor splits open to reveal a sunken arena. From the shadows emerges a spectral knight — a ghostly warrior wielding a blade of cold blue fire. It salutes you with its sword, a gesture of respect between warriors.\n\n\"Defeat me,\" the spirit speaks, its voice echoing from everywhere and nowhere, \"and the crypt's secrets are yours. Fail... and serve eternally.\"",
           atmosphere: "Ethereal blue light pulses through the arena. Ancient magic crackles in the air.",
           sceneType: "combat",
-          requiresRoll: { type: "Attack", dc: 12, skill: "Strength" },
-          outcomeSuccess: "Your blade finds its mark! The spectral knight staggers back, then bows deeply. \"Well struck, warrior. You have earned passage.\" The spirit fades, leaving behind a glowing key.",
-          outcomeFailure: "The spirit's blade catches your shield, nearly knocking you down — but you hold your ground! \"Impressive resilience,\" it admits. \"Perhaps you deserve passage after all.\" It grants you the key."
+          requiresRoll: { kind: "attack", weapon: "Longsword", ability: "strength", target: "the spectral knight", ac: 14 },
+          outcomeSuccess: "Your longsword finds a gap in the spirit's guard and bites deep. The spectral knight staggers back, then bows. \"Well struck, warrior. You have earned passage.\" The spirit fades, leaving behind a glowing key.",
+          outcomeFailure: "Your swing glances off its ghostly plate. The knight's counterstroke of cold blue fire slips past your shield and burns through your mail. You take 6 damage. \"Not today,\" it says, and the arena floor lifts you back up into the hall. The great door stays sealed.",
+          damageOnFailure: 6,
+          failureEnding: {
+            title: "The Long Way Out",
+            location: "Temple Ruins - Crypt Entrance",
+            narrative: "Without the key, the great door will not move. You search the hall for another way and find only a narrow drainage tunnel, half flooded, that leads back toward the surface. Among the bones at its mouth lies an old purse of silver, the prize of some earlier hopeful who also failed the trial.\n\nYou climb into the night air bruised and burned, the Dawnblade still waiting below. The spectral knight will be there when you return. So will you, and you will be ready.",
+            atmosphere: "Cold wind at the crypt mouth. Behind you, faint blue light pulses in the dark."
+          }
         },
         {
           id: 4,
@@ -253,9 +283,16 @@ function generateStoryScenes(characterClass: string, theme: string): StoryScene[
           narrative: "You trace the rune pattern with your staff, channeling power through each symbol in sequence. The magic responds — but demands more. The room itself seems to question you, testing whether you truly understand the arcane arts.\n\nEnergy builds around you. One wrong move could trigger ancient defenses. But you didn't spend years studying for nothing.",
           atmosphere: "Power crackles through the air. The grimoire's pages flutter expectantly.",
           sceneType: "discovery",
-          requiresRoll: { type: "Arcana Check", dc: 13, skill: "Intelligence" },
+          requiresRoll: { kind: "check", skill: "arcana", dc: 13 },
           outcomeSuccess: "The final rune blazes gold, and the protective threads dissolve! The grimoire floats gently into your hands. Inside: spells lost for millennia, including the legendary Chrono Stasis.",
-          outcomeFailure: "A rune flashes red — but your quick reflexes let you stabilize the sequence! The magic accepts your determination, and the grimoire descends into your waiting hands."
+          outcomeFailure: "A rune flashes red. The sequence collapses and the stored magic lashes back through your staff. You take 4 damage. The threads of light snap tight, and the grimoire sinks into a sphere of force you cannot break today.",
+          damageOnFailure: 4,
+          failureEnding: {
+            title: "What the Runes Remember",
+            location: "Sanctum of Binding",
+            narrative: "The ward has sealed itself, and the grimoire hangs untouched inside it. But a wizard learns from failure. You copy every rune you saw into your spellbook, including the one that flashed red: the mistake that broke the sequence.\n\nAs you work, the wall behind the grimoire flickers for an instant, an illusion straining under the backlash. Something is hidden there. Next time you will know the pattern, and what lies behind it.",
+            atmosphere: "The sealed sphere hums. Your notes are full of runes and questions."
+          }
         },
         {
           id: 4,
@@ -298,9 +335,16 @@ function generateStoryScenes(characterClass: string, theme: string): StoryScene[
           narrative: "The source of corruption becomes clear: a dark altar built atop the original sacred site. Black candles burn with cold flame, and profane symbols mar the once-holy stone. A spectral figure in corrupted armor guards it — a fallen paladin, bound by the same curse.\n\n\"Free me,\" it rasps, blade trembling in its grip. \"I cannot stop myself. Destroy the altar... please...\"",
           atmosphere: "Unholy energy radiates from the altar. The fallen paladin weeps ethereal tears.",
           sceneType: "combat",
-          requiresRoll: { type: "Divine Strike", dc: 11, skill: "Charisma" },
-          outcomeSuccess: "Holy light erupts from your blade as you strike the altar! The dark stone cracks, then shatters. Throughout the catacombs, the bound spirits finally find peace, their grateful whispers filling the air.",
-          outcomeFailure: "The altar resists your first strike — but your faith is stronger! With a prayer on your lips, you bring your blade down again. The corruption shatters, and blessed peace returns."
+          requiresRoll: { kind: "check", skill: "athletics", dc: 13 },
+          outcomeSuccess: "You bring your shield down on the profane stone with all your strength. The dark altar cracks, then shatters. Throughout the catacombs, the bound spirits finally find peace, their grateful whispers filling the air.",
+          outcomeFailure: "Your blow rings off the black stone and barely scratches it. The altar answers with a pulse of cold necrotic power. You take 5 damage, and the fallen paladin, still bound, is forced to raise its blade against you. You fall back up the stairs before it reaches you.",
+          damageOnFailure: 5,
+          failureEnding: {
+            title: "A Vow Unfinished",
+            location: "Temple Ruins - Crypt Entrance",
+            narrative: "You kneel at the top of the stairs, your wounds aching, and listen to the bound spirits below. The curse holds. The fallen paladin still guards the altar against its will.\n\nYou cannot free them today. But you have seen the altar, and you know now that strength alone will not break it. You swear on your holy symbol to return with help, and to finish what the fallen paladin could not.",
+            atmosphere: "Dawn light reaches the ruined temple. Below, the whispers have not stopped."
+          }
         },
         {
           id: 4,
@@ -343,9 +387,16 @@ function generateStoryScenes(characterClass: string, theme: string): StoryScene[
           narrative: "You emerge from the trapped corridor to find the vault already open — and occupied. A figure in dark leather stands before the treasure, holding the artifact you were sent for: a golden scarab with ruby eyes.\n\n\"Well, well,\" they say without turning. \"I was wondering when you'd catch up. Shall we discuss terms? Or do we do this the hard way?\"",
           atmosphere: "Tension crackles between two professionals. The artifact gleams between you.",
           sceneType: "social",
-          requiresRoll: { type: "Deception Check", dc: 12, skill: "Dexterity" },
-          outcomeSuccess: "Your hand moves faster than thought — a thrown dagger pins their sleeve to the wall! Before they can react, you've snatched the scarab and vanished into the shadows. \"Better luck next time,\" you call back.",
-          outcomeFailure: "They're quick — but you're quicker to the backup plan. Smoke bomb! In the confusion, you grab the scarab and disappear. Not elegant, but effective."
+          requiresRoll: { kind: "check", skill: "deception", dc: 13 },
+          outcomeSuccess: "\"Terms?\" You smile. \"The guild sold this job twice, friend. The other buyer is waiting upstairs with six guards, and they know your face.\" A flicker of doubt. They toss you the scarab and slip out the side passage. By the time they learn there was no other buyer, you are long gone.",
+          outcomeFailure: "\"The guild sold this job twice...\" They laugh before you finish. \"Nice try.\" A thrown dagger grazes your arm. You take 3 damage, and in the moment you flinch, they vanish into the dark with the scarab.",
+          damageOnFailure: 3,
+          failureEnding: {
+            title: "Empty Hands",
+            location: "Temple Ruins - Exit",
+            narrative: "Fresh night air, and nothing in your pack to show for it. Your rival is long gone, and the golden scarab with them.\n\nBut professionals leave traces. As they fled, you caught a glimpse of the tattoo on their wrist: a coiled serpent, the mark of the Velvet Hand. Now you know who you are up against. And the Velvet Hand will have to sell that scarab somewhere.",
+            atmosphere: "Stars glitter above. The night is not over yet."
+          }
         },
         {
           id: 4,
@@ -390,9 +441,16 @@ function generateStoryScenes(characterClass: string, theme: string): StoryScene[
           narrative: "Your investigation leads to the docks at midnight. 'Nightshade' turns out to be a smuggling operation — and the merchant was laundering their gold. But he got greedy, demanded more.\n\nA cloaked figure emerges from the fog. \"You've been asking dangerous questions, soldier. The merchant learned what happens to those who cross us.\" More shapes materialize from the mist. \"Time for another lesson.\"",
           atmosphere: "Fog rolls off black water. Torches flicker in the wet wind.",
           sceneType: "combat",
-          requiresRoll: { type: "Intimidation", dc: 12, skill: "Strength" },
-          outcomeSuccess: "You draw your blade, its steel singing in the night air. \"I've faced orc war bands,\" you growl. \"You think a few thugs scare me?\" Your reputation precedes you. The assassins exchange glances — then scatter into the fog.",
-          outcomeFailure: "They rush you — but you've fought worse odds. Steel clashes in the fog! When it clears, you stand among groaning bodies. One whispers a name before losing consciousness: \"The Countess...\""
+          requiresRoll: { kind: "check", skill: "intimidation", dc: 12 },
+          outcomeSuccess: "You draw your blade, its steel singing in the night air. \"I've faced orc war bands,\" you growl. \"You think a few thugs scare me?\" The assassins exchange glances, then scatter into the fog, all but their leader, whom you pin against a piling. \"The Countess,\" he gasps. \"It was the Countess's order.\"",
+          outcomeFailure: "They don't flinch. Blades come out of the fog from three sides. You fight them off, but not before a knife finds your ribs. You take 5 damage. When the fog clears, two thugs lie groaning at your feet, and their leader is gone.",
+          damageOnFailure: 5,
+          failureEnding: {
+            title: "Loose Ends",
+            location: "Town Hall - Dawn",
+            narrative: "By morning, the ledger and the two thugs you dragged in are enough to end Nightshade's run on the docks. The town council thanks you. But neither prisoner will say who gave the orders, and the man in the cloak has not been seen since.\n\nThe captain walks you to the door. \"Whoever paid for the merchant's murder is still in Millbrook,\" he says quietly. \"Still smiling at us in the market. If you stay, I could use you.\"",
+            atmosphere: "Grey dawn over wet rooftops. Somewhere in town, someone is relieved."
+          }
         },
         {
           id: 4,
@@ -435,9 +493,16 @@ function generateStoryScenes(characterClass: string, theme: string): StoryScene[
           narrative: "Your spell tears open reality's fabric, revealing the entity lurking between worlds. It's a shadow demon, small but hungry, grown fat on the fear of its victims. And behind it, glimpsed through the rift: a terrified face you recognize from the town — the apothecary's apprentice.\n\n\"MAKE IT STOP,\" the boy wails. \"I just wanted power. I didn't know—\"\n\nThe demon turns its attention to you. Fresh prey.",
           atmosphere: "Reality twists. Shadows move with hungry intent. The veil is thin here.",
           sceneType: "combat",
-          requiresRoll: { type: "Arcana Check", dc: 13, skill: "Intelligence" },
+          requiresRoll: { kind: "check", skill: "arcana", dc: 13 },
           outcomeSuccess: "Your binding spell catches the demon mid-lunge! Arcane chains wrap around it, dragging it back through the rift. With a final word of power, you seal the breach permanently. The shadow realm recedes.",
-          outcomeFailure: "The demon slips your first binding — but you've prepared contingencies! Your backup enchantment activates, and the creature shrieks as it's pulled back into darkness."
+          outcomeFailure: "Your binding slips off the demon like smoke, and it rakes you as it passes. You take 4 damage. You seal the rift behind the terrified apprentice just in time, but the demon is already on this side of it, gone into the shadows of Millbrook.",
+          damageOnFailure: 4,
+          failureEnding: {
+            title: "A Shadow Loose",
+            location: "Millbrook - Town Square",
+            narrative: "The apothecary's apprentice kneels before the town council, confessing everything. He found an old spellbook and thought its power could free him from his dreary life. He never meant for anyone to die.\n\nBut the council has a bigger worry than one foolish boy. The shadow demon is loose in Millbrook, and only two people know what it is: you, and the apprentice who called it. \"Can you find it?\" the mayor asks. You look at the boy. \"Not alone,\" you say.",
+            atmosphere: "Lamps burn late in every window. People keep to the light."
+          }
         },
         {
           id: 4,
@@ -480,9 +545,16 @@ function generateStoryScenes(characterClass: string, theme: string): StoryScene[
           narrative: "Before you can act, Aldric completes a summoning circle. Dark energy pours into him, twisting his features into something inhuman. \"You'll die here, paladin,\" a voice not his own speaks through his lips. \"And I'll walk free in this flesh.\"\n\nBut you see it — in his eyes, the real Aldric, trapped, screaming silently for help. There may still be time to save him.",
           atmosphere: "Holy light clashes with shadow. Two powers war for one man's soul.",
           sceneType: "combat",
-          requiresRoll: { type: "Sacred Flame", dc: 11, skill: "Charisma" },
-          outcomeSuccess: "Holy light blazes from your outstretched hand! Not to destroy, but to purify. The darkness recoils, shrieking, as Aldric collapses — alive, freed, and weeping with relief.",
-          outcomeFailure: "The demon is strong — but your faith is stronger! Your holy symbol blazes like the sun itself, and the possessing spirit flees screaming into the void."
+          requiresRoll: { kind: "check", skill: "persuasion", dc: 13 },
+          outcomeSuccess: "\"Aldric. Your sister may yet be saved, and the light has not abandoned you. Neither will I.\" Your words reach the man trapped inside. He fights back from within, and the darkness loses its grip. It recoils, shrieking, as Aldric collapses: alive, free, and weeping with relief.",
+          outcomeFailure: "Your words cannot reach him. The thing wearing Aldric's face laughs and strikes you with a hand wreathed in shadow. You take 5 damage. Then the summoning circle flares, and the darkness tears itself free of him and flees into the night, leaving Aldric limp on the stones.",
+          damageOnFailure: 5,
+          failureEnding: {
+            title: "Saved, Not Healed",
+            location: "Temple of Light - Dawn",
+            narrative: "Aldric lives. He sits in the temple with a blanket around his shoulders and will not meet anyone's eyes. The thing that rode him is gone, but it knows his name, and it knows the way back.\n\nThe priest looks to you. \"You kept him alive. That is something.\" It is. But until the demon is found and banished, no one in Millbrook is safe, Aldric least of all.",
+            atmosphere: "Morning light through stained glass. The shadows in the corners look deeper than they should."
+          }
         },
         {
           id: 4,
@@ -525,9 +597,15 @@ function generateStoryScenes(characterClass: string, theme: string): StoryScene[
           narrative: "The truth spills out: the Countess controls Millbrook's criminal underworld. The merchant found out and threatened to expose her. The widow was ordered to poison him — with her own children held hostage.\n\nShe offers you everything: the Countess's secrets, access to her hidden vault, even evidence that could bring down the whole operation. \"Help me save my children. Please.\"\n\nA job just became complicated. But sometimes the best scores aren't about gold.",
           atmosphere: "Trust tentatively offered. A mother's desperation rings true.",
           sceneType: "social",
-          requiresRoll: { type: "Insight Check", dc: 12, skill: "Dexterity" },
-          outcomeSuccess: "Your instincts say she's telling the truth. One silent nod, and you have a new partner — and a new target. The Countess won't know what hit her.",
-          outcomeFailure: "Her story checks out when you verify it. You extend a hand. \"We'll get your children back. And then the Countess pays for everything.\""
+          requiresRoll: { kind: "check", skill: "insight", dc: 12 },
+          outcomeSuccess: "Your instincts say she's telling the truth. One silent nod, and you have a new partner and a new target. The Countess won't know what hit her.",
+          outcomeFailure: "Something in her story feels rehearsed, and you can't tell what. You hold back, promise nothing, and slip out to think it over. When you return at dawn, she is gone, and so is the evidence against the Countess.",
+          failureEnding: {
+            title: "The One That Got Away",
+            location: "Millbrook - The Crooked Tankard",
+            narrative: "Word reaches you by noon: the widow and her children were seen on the river barge before sunrise, heading south. Whether she was lying to you or simply gave up waiting, you will never know.\n\nThe Countess still sits in her estate, untouched. Your guild master is unimpressed. But you know her secret now, and secrets are a rogue's best currency. This job is not over. It has just become personal.",
+            atmosphere: "Rain on the tavern windows. The Countess's banner still flies over the hill."
+          }
         },
         {
           id: 4,
@@ -600,6 +678,9 @@ export default function GuestQuickPlay({
   const [showPeakCapture, setShowPeakCapture] = useState(false);
   const [peakCaptureDismissed, setPeakCaptureDismissed] = useState(false);
   const [narrativeRevealed, setNarrativeRevealed] = useState(false);
+  // A failed roll costs hit points and changes how the story ends, so the dice matter.
+  const [rollFailed, setRollFailed] = useState(false);
+  const [hpLost, setHpLost] = useState(0);
   const [stateUpdates, setStateUpdates] = useState<string[]>([]);
   // Live AI narration for the "reaction" scenes (1 & 2). Keyed by scene index; when
   // present it replaces the scripted narrative. Falls back to scripted on any failure.
@@ -610,11 +691,20 @@ export default function GuestQuickPlay({
   const selectedChar = CHARACTER_TEMPLATES.find(c => c.id === selectedCharacter) || autoChar;
   const selectedAdventure = ADVENTURE_THEMES.find(t => t.id === selectedTheme) || autoTheme;
   
-  const scenes = selectedChar && selectedAdventure 
+  const baseScenes = selectedChar && selectedAdventure
     ? generateStoryScenes(selectedChar.class, selectedAdventure.id)
     : [];
-  
+  // After a failed roll, the final scene is that roll's failure ending.
+  const failureEnding = baseScenes.find(s => s.requiresRoll)?.failureEnding;
+  const scenes = rollFailed && failureEnding && baseScenes.length > 0
+    ? [...baseScenes.slice(0, -1), { ...baseScenes[baseScenes.length - 1], ...failureEnding }]
+    : baseScenes;
+
   const scene = scenes[currentScene];
+  // The roll for this scene: d20 + ability modifier (+ proficiency) vs a DC, or an attack vs AC.
+  const rollPlan = scene?.requiresRoll ? planDemoRoll(selectedChar.stats, scene.requiresRoll) : null;
+  const rollOutcome = rollPlan && diceResult != null ? resolveDemoRoll(rollPlan, diceResult) : null;
+  const currentHp = Math.max(1, selectedChar.hitPoints - hpLost);
   // Prefer live AI narration for this scene when we have it; otherwise the scripted text.
   const displayNarrative = aiNarratives[currentScene] ?? scene?.narrative ?? '';
   const isLiveAiNarrative = typeof aiNarratives[currentScene] === 'string';
@@ -652,8 +742,11 @@ export default function GuestQuickPlay({
           setShowOutcome(true);
           // Peak moment: a successful roll is the emotional high of the demo. Surface the
           // "save your hero" capture here, once, unless the player already dismissed it.
-          const dc = scenes[currentScene]?.requiresRoll?.dc;
-          const succeeded = typeof dc === 'number' ? finalRoll >= dc : true;
+          const succeeded = rollPlan ? resolveDemoRoll(rollPlan, finalRoll).success : true;
+          if (!succeeded) {
+            setRollFailed(true);
+            setHpLost(scene?.damageOnFailure ?? 0);
+          }
           if (succeeded && !peakCaptureDismissed) {
             setTimeout(() => setShowPeakCapture(true), 900);
           }
@@ -753,11 +846,10 @@ export default function GuestQuickPlay({
     const sceneStateUpdates: Record<number, string[]> = {
       0: ["Location discovered", selectedChoice === "careful" || selectedChoice === "analyze" || selectedChoice === "sense" || selectedChoice === "wife" ? "Cautious approach noted" : "Bold approach noted"],
       1: [selectedChoice ? "NPC relationship established" : "New area explored", "Quest thread unlocked"],
-      2: diceResult && scene?.requiresRoll ? [
-        diceResult >= scene.requiresRoll.dc ? "Challenge overcome" : "Resilience shown",
-        "Combat experience gained",
-        "Key item discovered"
-      ] : ["Story progressed"],
+      2: rollOutcome ? (rollOutcome.success
+        ? ["Challenge overcome", "Key item discovered"]
+        : [scene?.damageOnFailure ? `Took ${scene.damageOnFailure} damage` : "Setback suffered", "The story took a harder turn"]
+      ) : ["Story progressed"],
       3: ["Adventure completed", "World memory saved", `${selectedChar?.name || 'Hero'} reputation established`]
     };
     setStateUpdates(prev => [...prev, ...(sceneStateUpdates[currentScene] || ["Progress saved"])]);
@@ -770,9 +862,10 @@ export default function GuestQuickPlay({
       if (nextScene >= 1 && nextScene <= AI_LAST_SCENE) {
         let actionText = 'presses onward into the unknown';
         let roll: { result: number; dc: number } | undefined;
-        if (scene?.requiresRoll && diceResult != null) {
-          actionText = `attempts a ${scene.requiresRoll.skill || scene.requiresRoll.type || 'skill'} check`;
-          roll = { result: diceResult, dc: scene.requiresRoll.dc };
+        if (rollPlan && rollOutcome) {
+          actionText = `attempts a ${rollPlan.label}`;
+          // Send the total (d20 + modifier), which is what is compared with the DC or AC.
+          roll = { result: rollOutcome.total, dc: rollPlan.target };
         } else if (selectedChoice && scene?.choices) {
           const chosen = scene.choices.find(c => c.id === selectedChoice);
           if (chosen?.text) actionText = chosen.text;
@@ -877,9 +970,9 @@ export default function GuestQuickPlay({
                     <Badge variant="outline" className="border-blue-800 text-blue-300">
                       <Shield className="h-3 w-3 mr-1" /> AC {char.armorClass}
                     </Badge>
-                    {char.abilities.map((ability) => (
-                      <Badge key={ability.name} variant="outline" className="border-slate-600 text-slate-300">
-                        {ability.name} +{ability.bonus}
+                    {abilityRows(char.stats).sort((a, b) => b.mod - a.mod).slice(0, 2).map((r) => (
+                      <Badge key={r.ability} variant="outline" className="border-slate-600 text-slate-300">
+                        {r.short} {signed(r.mod)}
                       </Badge>
                     ))}
                   </div>
@@ -983,14 +1076,30 @@ export default function GuestQuickPlay({
                     <div className="flex items-center gap-2">
                       <Heart className="h-4 w-4 text-red-400" />
                       <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
-                        <div className="h-full bg-gradient-to-r from-red-500 to-red-400 w-full" />
+                        <div
+                          className="h-full bg-gradient-to-r from-red-500 to-red-400 transition-all duration-700"
+                          style={{ width: `${Math.round((currentHp / selectedChar.hitPoints) * 100)}%` }}
+                        />
                       </div>
-                      <span className="text-xs text-red-300">{selectedChar.hitPoints}/{selectedChar.hitPoints}</span>
+                      <span className="text-xs text-red-300">{currentHp}/{selectedChar.hitPoints}</span>
                     </div>
                     <div className="flex items-center gap-2 text-sm">
                       <Shield className="h-4 w-4 text-blue-400" />
                       <span className="text-blue-300">AC {selectedChar.armorClass}</span>
+                      <span className="text-slate-400 text-xs">Proficiency +2</span>
                     </div>
+                    {/* The six ability scores and modifiers: the numbers every roll adds. */}
+                    <div className="grid grid-cols-6 gap-1 pt-1">
+                      {abilityRows(selectedChar.stats).map(r => (
+                        <div key={r.ability} className="text-center rounded bg-slate-800/70 px-1 py-0.5" title={`${r.short} ${r.score}`}>
+                          <div className="text-[10px] text-slate-500 uppercase">{r.short}</div>
+                          <div className="text-xs text-slate-200 font-semibold">{signed(r.mod)}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Proficient: {selectedChar.stats.skills.map(k => SKILL_LABELS[k] ?? k).join(", ")}
+                    </p>
                   </div>
                 </ContextualHint>
                 
@@ -1146,70 +1255,88 @@ export default function GuestQuickPlay({
                   </ContextualHint>
                 )}
                 
-                {/* Dice Roll Section */}
-                {scene.requiresRoll && (
+                {/* Dice Roll Section: shows the real 5e math so the demo teaches how a roll works */}
+                {scene.requiresRoll && rollPlan && (
                   <ContextualHint hintId="dice_rolling" position="top" delay={1000}>
                     <Card className="bg-slate-800/80 border-amber-900/50">
                       <CardContent className="py-6 text-center">
-                        <p className="text-amber-400 font-medium mb-4">
+                        <p className="text-amber-400 font-medium mb-1">
                           <Dices className="inline h-4 w-4 mr-1" />
-                          {scene.requiresRoll.type} — DC {scene.requiresRoll.dc}
+                          {rollPlan.label} vs {rollPlan.targetLabel} {rollPlan.target}
                         </p>
-                        
+                        <p className="text-slate-300 text-sm mb-1" data-testid="demo-roll-formula">
+                          {rollPlan.formula}
+                        </p>
+                        <p className="text-slate-500 text-xs mb-4">
+                          {rollPlan.kind === "attack"
+                            ? `Hit if the total is ${rollPlan.target} or more (${scene.requiresRoll.kind === "attack" ? `${scene.requiresRoll.target}'s` : "the target's"} Armor Class). A natural 20 always hits; a natural 1 always misses.`
+                            : `Succeed if the total is ${rollPlan.target} or more. Only the total counts.`}
+                        </p>
+
                         {!diceResult && !isRolling && (
                           <Button
                           onClick={handleRollDice}
                           className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 px-8 py-6 text-lg"
                         >
                           <Dices className="mr-2 h-6 w-6" />
-                          Roll d20
+                          Roll d20 {signed(rollPlan.modifier)}
                         </Button>
                       )}
-                      
+
                       {(isRolling || diceResult) && (
                         <div className="space-y-4">
                           <div className={`inline-flex items-center justify-center w-24 h-24 rounded-2xl text-4xl font-bold transition-all ${
-                            isRolling ? 'bg-slate-700 animate-pulse' :
-                            diceResult! >= scene.requiresRoll.dc ? 'bg-gradient-to-br from-emerald-500 to-green-600' :
+                            isRolling || !rollOutcome ? 'bg-slate-700 animate-pulse' :
+                            rollOutcome.success ? 'bg-gradient-to-br from-emerald-500 to-green-600' :
                             'bg-gradient-to-br from-orange-500 to-amber-600'
                           } text-white shadow-lg`}>
                             {diceResult || '?'}
                           </div>
-                          
-                          {!isRolling && diceResult && (
-                            <div>
-                              {diceResult >= 20 && (
+
+                          {!isRolling && rollOutcome && (
+                            <div className="space-y-1">
+                              <p className="text-slate-200" data-testid="demo-roll-total">
+                                d20 <span className="font-semibold">{rollOutcome.d20}</span>
+                                {rollPlan.parts.map(part => (
+                                  <span key={part.label}> {part.value >= 0 ? '+' : '−'} {Math.abs(part.value)} <span className="text-slate-400 text-sm">({part.label})</span></span>
+                                ))}
+                                {' '}= <span className="font-bold">{rollOutcome.total}</span>
+                                <span className="text-slate-400"> vs {rollPlan.targetLabel} {rollPlan.target}</span>
+                              </p>
+                              {rollOutcome.natural === "critical_hit" && (
                                 <p className="text-emerald-400 font-bold text-lg">
                                   <Crown className="inline h-5 w-5 mr-1" />
-                                  NATURAL 20! Critical Success!
+                                  Natural 20! A critical hit.
                                 </p>
                               )}
-                              {diceResult === 1 && (
+                              {rollOutcome.natural === "automatic_miss" && (
                                 <p className="text-red-400 font-bold text-lg">
                                   <Skull className="inline h-5 w-5 mr-1" />
-                                  Natural 1... Critical Fumble!
+                                  Natural 1. An attack on a 1 always misses.
                                 </p>
                               )}
-                              {diceResult > 1 && diceResult < 20 && (
-                                <p className={`font-medium ${diceResult >= scene.requiresRoll.dc ? 'text-emerald-400' : 'text-orange-400'}`}>
-                                  {diceResult >= scene.requiresRoll.dc ? '✓ Success!' : '— Close, but...'}
+                              {!rollOutcome.natural && (
+                                <p className={`font-medium ${rollOutcome.success ? 'text-emerald-400' : 'text-orange-400'}`}>
+                                  {rollOutcome.success
+                                    ? (rollPlan.kind === "attack" ? '✓ Hit!' : '✓ Success!')
+                                    : (rollPlan.kind === "attack" ? '✗ Miss' : '✗ Failure')}
                                 </p>
                               )}
                             </div>
                           )}
                         </div>
                       )}
-                      
+
                       {/* Outcome */}
-                      {showOutcome && diceResult && (
+                      {showOutcome && rollOutcome && (
                         <Card className={`mt-4 ${
-                          diceResult >= scene.requiresRoll.dc
+                          rollOutcome.success
                             ? 'bg-emerald-950/40 border-emerald-800'
                             : 'bg-amber-950/40 border-amber-800'
                         }`}>
                           <CardContent className="py-4 text-left">
                             <p className="text-slate-200">
-                              {diceResult >= scene.requiresRoll.dc
+                              {rollOutcome.success
                                 ? scene.outcomeSuccess
                                 : scene.outcomeFailure}
                             </p>
