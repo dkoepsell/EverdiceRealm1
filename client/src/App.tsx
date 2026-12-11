@@ -24,6 +24,7 @@ import JoinCampaign from "@/pages/join-campaign";
 import parchmentFrame from "@assets/image_1768600727955.png";
 import { FeedbackWidget } from "@/components/ui/feedback-widget";
 import { useVisitTracking } from "@/hooks/use-visit-tracking";
+import { metaForPath } from "@shared/seo";
 import { useClickTracking } from "@/hooks/use-click-tracking";
 
 import NotFound from "@/pages/not-found";
@@ -38,6 +39,9 @@ const ChroniclesPage = lazy(() => import("@/pages/chronicles"));
 const DiceRoller = lazy(() => import("@/pages/dice-roller"));
 const DMToolkit = lazy(() => import("@/pages/dm-toolkit"));
 const LearnPage = lazy(() => import("@/pages/learn"));
+const DnDGuidePage = lazy(() => import("@/pages/dnd-guide"));
+const RulesIndexPage = lazy(() => import("@/pages/rules").then((m) => ({ default: m.RulesIndexPage })));
+const RulePage = lazy(() => import("@/pages/rules").then((m) => ({ default: m.RulePage })));
 const DmPathPage = lazy(() => import("@/pages/dm-path"));
 const WorldMapPage = lazy(() => import("@/pages/world-map"));
 const CAMLPage = lazy(() => import("@/pages/CAMLPage"));
@@ -80,6 +84,11 @@ function Router() {
   // a crashed page clears the error instead of trapping the player on it.
   const [location] = useLocation();
   useClickTracking();
+  // The server writes each page's title into the first page load (server/seo.ts);
+  // keep it right as the player moves between pages without a reload.
+  useEffect(() => {
+    document.title = metaForPath(location).title;
+  }, [location]);
 
   return (
     <div className="flex flex-col min-h-screen relative">
@@ -113,9 +122,15 @@ function Router() {
             <ProtectedRoute path="/campaigns" component={Campaigns} />
             <ProtectedRoute path="/chronicles" component={ChroniclesPage} />
             <ProtectedRoute path="/chronicles/:id" component={ChroniclesPage} />
-            <ProtectedRoute path="/dice-roller" component={DiceRoller} />
+            {/* Learning is open to visitors and search engines: the Learning Center,
+                the beginner's guide and the dice tray read without an account. Anything
+                that saves (badges, roll history) still checks for a signed-in player. */}
+            <Route path="/dice-roller" component={DiceRoller} />
             <ProtectedRoute path="/dm-toolkit" component={DMToolkit} />
-            <ProtectedRoute path="/learn" component={LearnPage} />
+            <Route path="/learn" component={LearnPage} />
+            <Route path="/dnd-guide" component={DnDGuidePage} />
+            <Route path="/rules" component={RulesIndexPage} />
+            <Route path="/rules/:slug" component={RulePage} />
             <ProtectedRoute path="/dm-path" component={DmPathPage} />
             <Route path="/world-map" component={WorldMapPage} />
             {/* One Community destination. /bulletin and /groups are kept as

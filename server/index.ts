@@ -6,6 +6,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import compression from "compression";
 import { registerRoutes } from "./routes";
 import { serveStatic, log } from "./static";
+import { registerSeoRoutes } from "./seo";
 import { storage, DatabaseStorage } from "./storage";
 import { initDiscord, shutdownDiscord, sendToChannel } from "./discord";
 import { startDiscordChoiceProcessor, stopDiscordChoiceProcessor } from "./discordChoiceProcessor";
@@ -75,6 +76,7 @@ app.use((req, res, next) => {
     }
   }
   
+  registerSeoRoutes(app);
   const server = await registerRoutes(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

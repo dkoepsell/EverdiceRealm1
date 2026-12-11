@@ -16,6 +16,7 @@ import { DMGuide } from "@/components/education/DMGuide";
 import { LearningPathContent } from "@/components/education/LearningPathContent";
 import { BadgeShowcase } from "@/components/BadgeDisplay";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/use-auth";
 import { Link } from "wouter";
 import { 
   BookOpen, 
@@ -1183,6 +1184,8 @@ export default function LearnPage() {
   const [offlineStatus, setOfflineStatus] = useState<'idle' | 'caching' | 'cached' | 'error'>('idle');
   const [isOnline, setIsOnline] = useState(true);
   const { toast } = useToast();
+  // The Learning Center is open to visitors. Only the badge list needs an account.
+  const { user } = useAuth();
 
   useEffect(() => {
     setIsOnline(navigator.onLine);
@@ -1282,6 +1285,12 @@ export default function LearnPage() {
               </div>
               <h1 className="text-2xl md:text-3xl font-fantasy font-bold text-white mb-2">D&D Learning Center</h1>
               <p className="text-white/60">Master the art of D&D through guided learning paths and practice</p>
+              <Link href="/dnd-guide" className="inline-flex items-center gap-1 mt-2 mr-4 text-sm text-emerald-300 hover:text-emerald-200 underline" data-testid="learn-dnd-guide">
+                New to D&D? Read the beginner's guide
+              </Link>
+              <Link href="/rules" className="inline-flex items-center gap-1 mt-2 mr-4 text-sm text-emerald-300 hover:text-emerald-200 underline" data-testid="learn-rules">
+                Rules explained in plain words
+              </Link>
               <Link href="/dm-path" className="inline-flex items-center gap-1 mt-2 text-sm text-violet-300 hover:text-violet-200 underline" data-testid="learn-dm-path">
                 Ready to run a game yourself? Become a DM
               </Link>
@@ -1442,7 +1451,15 @@ export default function LearnPage() {
                   <Star className="h-6 w-6 text-yellow-500" />
                   Your Achievements
                 </h2>
-                <BadgeShowcase />
+                {user ? (
+                  <BadgeShowcase />
+                ) : (
+                  <p className="text-muted-foreground">
+                    Finish a learning path to earn a badge.{" "}
+                    <Link href="/auth" className="text-primary underline">Create a free account</Link>{" "}
+                    to keep the badges you earn.
+                  </p>
+                )}
               </section>
 
               {/* Getting Started */}

@@ -4,6 +4,7 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { clientRollDice, DiceRoll, DiceRollResult, DiceType } from "@/lib/dice";
 import { useAnalytics } from "@/hooks/use-analytics";
+import { useAuth } from "@/hooks/use-auth";
 import { Character } from "@shared/schema";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -127,6 +128,9 @@ export default function DiceRoller() {
   
   const { toast } = useToast();
   const { trackPageView, trackDiceRoll, trackFeatureUse } = useAnalytics();
+  // The dice tray is open to visitors. Saved roll history and character picks
+  // need an account, so those calls only run when someone is signed in.
+  const { user } = useAuth();
 
   useEffect(() => {
     trackPageView('dice_roller');
@@ -134,10 +138,12 @@ export default function DiceRoller() {
   
   const { data: characters } = useQuery<Character[]>({
     queryKey: ['/api/characters'],
+    enabled: !!user,
   });
   
   const { data: savedRolls, isLoading: isLoadingRolls } = useQuery<DiceRollResult[]>({
     queryKey: ['/api/dice/history'],
+    enabled: !!user,
   });
   
   useEffect(() => {
@@ -172,7 +178,12 @@ export default function DiceRoller() {
       
       const result = clientRollDice(diceRoll);
       setDiceResult(result);
-      saveDiceRoll.mutate(diceRoll);
+      if (user) {
+        saveDiceRoll.mutate(diceRoll);
+      } else {
+        // Visitors keep this session's rolls on the page; nothing is saved.
+        setRollHistory(prev => [result, ...prev].slice(0, 10));
+      }
       trackFeatureUse("dice_roll", { diceType, count: diceCount, modifier });
       setIsRolling(false);
       
