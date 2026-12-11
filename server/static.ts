@@ -27,20 +27,20 @@ export function serveStatic(app: Express) {
   // Read once; each page gets its own title and description written in (server/seo.ts).
   const indexTemplate = fs.readFileSync(path.resolve(distPath, "index.html"), "utf-8");
 
-  app.use(
-    express.static(distPath, {
-      // "/" goes through the catch-all below so it gets its page tags too.
-      index: false,
-      maxAge: "1y",
-      immutable: true,
-      setHeaders: (res, filePath) => {
-        // The Barrow Mouth (client/public/barrow) isn't content-hashed: never cache it as immutable.
-        if (filePath.endsWith(".html") || /[\\/]barrow[\\/]/.test(filePath)) {
-          res.setHeader("Cache-Control", "no-cache");
-        }
-      },
-    }),
-  );
+  // "/" skips static and goes through the catch-all below so it gets its page tags
+  // too. Don't use `index: false` for that: it also stops sub-directories with their
+  // own index.html (the Barrow Mouth at /barrow/) from being served.
+  const staticFiles = express.static(distPath, {
+    maxAge: "1y",
+    immutable: true,
+    setHeaders: (res, filePath) => {
+      // The Barrow Mouth (client/public/barrow) isn't content-hashed: never cache it as immutable.
+      if (filePath.endsWith(".html") || /[\\/]barrow[\\/]/.test(filePath)) {
+        res.setHeader("Cache-Control", "no-cache");
+      }
+    },
+  });
+  app.use((req, res, next) => (req.path === "/" ? next() : staticFiles(req, res, next)));
 
   app.use("*", (req, res) => {
     res.setHeader("Cache-Control", "no-cache");
