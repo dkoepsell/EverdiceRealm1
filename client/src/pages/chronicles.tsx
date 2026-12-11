@@ -4,7 +4,8 @@ import { Link, useRoute } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, BookOpen, Crown, Loader2, ScrollText, Sparkles } from "lucide-react";
+import { ArrowLeft, BookOpen, Crown, Loader2, ScrollText, Sparkles, Swords } from "lucide-react";
+import { foldChronicle } from "@shared/chronicle";
 
 interface FinishedAdventure {
   id: number;
@@ -214,19 +215,36 @@ function AdventureReader({ id }: { id: number }) {
         {numbered.map((chapter) => (
           <section key={chapter.key} id={chapter.key} className="mb-12 scroll-mt-20">
             <h2 className="mb-6 text-center font-serif text-2xl font-semibold text-amber-600 dark:text-amber-400">{chapter.title}</h2>
-            {chapter.turns.map((turn, i) => (
-              <div key={i} className="mb-6">
-                {turn.choice && (
-                  <p className="mb-3 border-l-2 border-amber-500/60 pl-3 font-sans text-sm italic text-muted-foreground">
-                    {(turn.characterName || turn.actorName) && (
-                      <span className="not-italic font-semibold text-foreground/80">{turn.characterName || turn.actorName}: </span>
-                    )}
-                    {turn.choice}
-                  </p>
-                )}
-                {turn.narrative && <Prose text={turn.narrative} />}
-              </div>
-            ))}
+            {foldChronicle(chapter.turns).map((item, i) =>
+              item.kind === "fight" ? (
+                <details key={i} className="mb-6 rounded-md border border-border bg-muted/30 px-4 py-2 font-sans text-sm">
+                  <summary className="cursor-pointer select-none text-muted-foreground">
+                    <Swords className="mr-1.5 inline h-3.5 w-3.5" />
+                    The fight ({item.turns.length} exchanges)
+                  </summary>
+                  <ul className="mt-2 space-y-1.5 text-muted-foreground">
+                    {item.turns.map((t, j) => (
+                      <li key={j}>
+                        {t.choice && <span className="font-medium text-foreground/80">{t.characterName || t.actorName ? `${t.characterName || t.actorName}: ` : ""}{t.choice.replace(/[.!?]+$/, "")}. </span>}
+                        {t.narrative}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : (
+                <div key={i} className="mb-6">
+                  {item.turn.choice && (
+                    <p className="mb-3 border-l-2 border-amber-500/60 pl-3 font-sans text-sm italic text-muted-foreground">
+                      {(item.turn.characterName || item.turn.actorName) && (
+                        <span className="not-italic font-semibold text-foreground/80">{item.turn.characterName || item.turn.actorName}: </span>
+                      )}
+                      {item.turn.choice}
+                    </p>
+                  )}
+                  {item.turn.narrative && <Prose text={item.turn.narrative} />}
+                </div>
+              ),
+            )}
           </section>
         ))}
 

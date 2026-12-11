@@ -81,7 +81,7 @@ export const BEATS: Record<Exclude<Beat, "combat">, BeatSpec> = {
     maxRolls: 2,
     length: "short",
     instruction:
-      "Physical danger without a fight: a trap or a hazard of the place. Make it sudden and concrete. Offer 2-3 choices, one of them facing it with a saving throw.",
+      "Physical danger without a fight: a trap or a hazard of the place. Give it a tell first (a sound, a smell, a loose stone, a warning someone gave) so an alert party could spot it, and if the player is searching carefully let them find it before it springs. Make it concrete. Offer 2-3 choices, one of them facing it with a saving throw.",
   },
   companion: {
     choices: [2, 3],

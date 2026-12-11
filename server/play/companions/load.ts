@@ -46,6 +46,7 @@ export async function loadCompanions(campaignId: number): Promise<CompanionView[
       dislikes,
       controlledBy: cn.controlledBy ?? null,
       controllerName: cn.controlledBy ? await controllerName(cn.controlledBy) : null,
+      weapon: (cn as any).equippedWeapon ?? npc.equippedWeapon ?? null,
     });
   }
   return out;

@@ -77,7 +77,10 @@ for (let i = 0; i < 40 && !foePlan; i++) {
 check("some plans are the story's people", !!foePlan);
 if (foePlan) {
   check("fought underground", foePlan.terrain === "underground", foePlan.terrain);
-  check("enemies are named as theirs", foePlan.combatants.every((c) => c.name.startsWith(foePlan!.foe!.label)), foePlan.combatants.map((c) => c.name).join(", "));
+  const villainFoe = foePlan.foe!.label.endsWith("'s");
+  check(villainFoe ? "a villain's people aren't named after the villain (no \"Voss's Captain\" mistaken for Voss)" : "a faction's people carry its name",
+    villainFoe ? foePlan.combatants.every((c) => !c.name.includes(foePlan!.foe!.label)) : foePlan.combatants.every((c) => c.name.startsWith(foePlan!.foe!.label)),
+    foePlan.combatants.map((c) => c.name).join(", "));
   check("people, not wolves", foePlan.combatants.every((c) => !/wolf|worg|goblin/i.test(c.key)), foePlan.combatants.map((c) => c.key).join(","));
   const line = skirmishPromptLine(foePlan);
   check("the narrator is told whose people they are and that they break", line.includes(foePlan.foe!.name) && line.includes("flee or surrender"));
