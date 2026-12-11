@@ -92,5 +92,5 @@ export function pickFoe(foes: readonly Foe[], terrain: string, rng: () => number
 
 /** Narrator line: who these people are and how they fight. */
 export function foePromptLine(foe: Foe): string {
-  return `These enemies are ${foe.name}'s people${foe.goal ? ` (${foe.name} wants ${foe.goal.replace(/[.\s]+$/, "")})` : ""}. They are here for a reason tied to the story so far: what the party carries, someone the party protects, or a loose end. Show it in what they say or do. They fight to win, but once half of them fall the rest break, flee or surrender, and a captured one can be questioned.`;
+  return `These enemies are ${foe.name}'s people (followers, not ${foe.name} themself: ${foe.name} is not here unless the story has brought them)${foe.goal ? ` (${foe.name} wants ${foe.goal.replace(/[.\s]+$/, "")})` : ""}. They are here for a reason tied to the story so far: what the party carries, someone the party protects, or a loose end. Show it in what they say or do. They fight to win, but once half of them fall the rest break, flee or surrender, and a captured one can be questioned.`;
 }

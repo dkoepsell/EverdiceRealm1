@@ -41,6 +41,8 @@ export interface CompanionView {
   /** A friend playing this companion (campaign_npcs.controlled_by), and their name. */
   controlledBy?: number | null;
   controllerName?: string | null;
+  /** What they fight with, when the game knows (equipped weapon). */
+  weapon?: string | null;
 }
 
 /** What a friend playing a companion has told the game, kept on storyState.companionIntents. */
@@ -395,25 +397,41 @@ export function partyStreamLine(companions: CompanionView[], bonds: Record<strin
   return `COMPANIONS PRESENT: ${who}. They are in the scene; mention them naturally.${moment ? ` COMPANION MOMENT: ${moment.line} Give ${moment.name} one or two lines of dialogue.` : ""}`;
 }
 
-/** A short in-character line for a fast combat round (no model call). */
+/** Mix a seed so neighbouring rounds don't land on the same line. */
+function mix(n: number): number {
+  let x = (Math.abs(Math.floor(n)) + 0x9e3779b9) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
+  return (x ^ (x >>> 16)) >>> 0;
+}
+
+/**
+ * A short in-character line for a fast combat round (no model call). Companions speak up in
+ * about one round in three, always on a critical or a foe going down, so the same cheer
+ * doesn't follow every swing. Pass a seed that changes each round (e.g. include the
+ * combatants' hit points).
+ */
 export function combatBark(companions: CompanionView[], bonds: Record<string, Bond>, rollResult: any, seed: number): string {
   const up = companions.filter((c) => !bonds[c.name]?.left && c.hp > 0 && c.status !== "unconscious" && c.status !== "dead");
   if (!up.length) return "";
-  const c = up[Math.abs(seed) % up.length];
+  const h = mix(seed);
+  const big = !!rollResult?.critical || !!rollResult?.isCritical || !!rollResult?.killed || !!rollResult?.defeated;
+  if (!big && h % 3 !== 0) return "";
+  const c = up[mix(h) % up.length];
   const brave = c.likes.includes("bravery");
   const kind = c.likes.includes("mercy") || c.likes.includes("piety");
   const sly = c.likes.includes("cunning") || c.likes.includes("greed");
   const hit = !!rollResult?.hit;
   const lines = hit
-    ? brave ? ["Ha! Again!", "That's how it's done!", "Keep pushing!"]
-      : sly ? ["Nice. Now finish it.", "Told you they'd drop their guard.", "Clean work."]
-      : kind ? ["Well struck. Stay close!", "Good! Watch your left!", "That's it, careful now."]
-      : ["Good hit!", "That got them!", "Keep at it!"]
-    : brave ? ["Shake it off and go again!", "They're not so tough!", "I'm with you!"]
-      : sly ? ["Don't stand there, move!", "They saw that coming. Try the flank.", "Patience."]
-      : kind ? ["Careful! I've got you.", "Steady. Breathe.", "Don't let them corner you!"]
-      : ["Close! Again!", "Watch out!", "I'm right behind you!"];
-  return `${c.name}: "${lines[Math.abs(seed >> 3) % lines.length]}"`;
+    ? brave ? ["Ha! Again!", "That's how it's done!", "Keep pushing!", "Now we're fighting!", "They felt that one!", "Don't let up!"]
+      : sly ? ["Nice. Now finish it.", "Told you they'd drop their guard.", "Clean work.", "Right where it hurts.", "That'll slow them.", "Pretty. Do it again."]
+      : kind ? ["Well struck!", "Good! Watch your left!", "That's it, careful now.", "Hold the line with me!", "Nicely done.", "Keep your footing!"]
+      : ["Good hit!", "That got them!", "Keep at it!", "Nice one!", "There it is!", "They're wavering!"]
+    : brave ? ["Shake it off and go again!", "They're not so tough!", "I'm with you!", "Again! Harder!", "Don't give them an inch!", "Next one lands!"]
+      : sly ? ["Don't stand there, move!", "They saw that coming. Try the flank.", "Patience.", "Feint first, then strike.", "Wait for the opening.", "Sloppy. Again."]
+      : kind ? ["Careful! I've got you.", "Steady. Breathe.", "Don't let them corner you!", "Easy, find your feet.", "Stay with me!", "I'm right here."]
+      : ["Close! Again!", "Watch out!", "I'm right behind you!", "Almost had them!", "Try again!", "Mind the blade!"];
+  return `${c.name}: "${lines[mix(h ^ 0x5bd1e995) % lines.length]}"`;
 }
 
 /**

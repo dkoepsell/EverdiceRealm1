@@ -115,8 +115,11 @@ console.log("\nPrompts");
 console.log("\nCombat barks and own-skill rolls");
 {
   const brave = comp("Brakk", { className: "Fighter", personality: "bold and fearless" });
-  const bark = combatBark([brave], {}, { hit: true }, 4);
-  check("a hit gets an in-character line", /^Brakk: "/.test(bark), bark);
+  const bark = combatBark([brave], {}, { hit: true, critical: true }, 4);
+  check("a critical always gets an in-character line", /^Brakk: "/.test(bark), bark);
+  const spoken = Array.from({ length: 60 }, (_, i) => combatBark([brave], {}, { hit: true }, i)).filter(Boolean);
+  check("companions speak in some rounds, not every one", spoken.length > 8 && spoken.length < 40, String(spoken.length));
+  check("and don't repeat one line", new Set(spoken).size >= 4, String(new Set(spoken).size));
   check("nobody conscious, no bark", combatBark([comp("X", { hp: 0 })], {}, { hit: true }, 1) === "");
   const rogue = comp("Pip", { className: "Rogue", abilities: { strength: 8, dexterity: 16, constitution: 12, intelligence: 12, wisdom: 10, charisma: 10 }, skills: ["sleight_of_hand", "stealth"], level: 3 });
   const m = checkModifier(companionCheckCharacter(rogue), "sleight of hand");

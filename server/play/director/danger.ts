@@ -164,10 +164,13 @@ export function planSkirmish(opts: {
   const seen: Record<string, number> = {};
   const combatants = built.monsters.map((m) => {
     seen[m.key] = (seen[m.key] ?? 0) + 1;
-    let base = foeTheme && foe ? `${foe.label} ${m.name}` : m.name;
-    // "Voss's Bandit Captain" surrendered last fight: this one is "Voss's new Bandit Captain", not her again.
+    // Named by what they are, never after the villain: "Voss's Bandit Captain" got called
+    // "Voss" by the storyteller, and then Voss surrendered in a fight he was never in. A
+    // faction's name is fine as a prefix ("Iron Hand Thug"); a person's isn't.
+    let base = foeTheme && foe && !foe.label.endsWith("'s") ? `${foe.label} ${m.name}` : m.name;
+    // A leader who already surrendered or fled is out of the story: this one is someone else.
     const gone = (opts.avoidNames ?? []).map((n) => n.toLowerCase().replace(/\s+\d+$/, ""));
-    if (gone.includes(base.toLowerCase())) base = foeTheme && foe ? `${foe.label} new ${m.name}` : `New ${m.name}`;
+    if (gone.some((g) => g === base.toLowerCase() || g.endsWith(` ${base.toLowerCase()}`))) base = successorName(base);
     const name = counts[m.key] > 1 ? `${base} ${seen[m.key]}` : base;
     const first = m.attacks[0];
     return {
@@ -427,4 +430,11 @@ export function maybeReinforce(
   state.combatants = combatants;
   state.twistUsed = true;
   return `Reinforcements: ${name} joins the fight.`;
+}
+
+/** A different person in the same role: the captain's lieutenant, not the captain back again. */
+export function successorName(name: string): string {
+  const swaps: [RegExp, string][] = [[/\bCaptain\b/, "Lieutenant"], [/\bLieutenant\b/, "Sergeant"], [/\bChief(tain)?\b/, "War-Chief"], [/\bLeader\b/, "Second"], [/\bBoss\b/, "Enforcer"], [/\bPriest\b/, "Acolyte-Captain"], [/\bMage\b/, "Apprentice Mage"]];
+  for (const [re, to] of swaps) if (re.test(name)) return name.replace(re, to);
+  return `Veteran ${name}`;
 }

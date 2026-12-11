@@ -95,6 +95,9 @@ export function mergeLedgerUpdates(
     if (raw?.attitudeChange != null) member.attitude = clampInt(member.attitude + clampInt(raw.attitudeChange, -2, 2, 0), -3, 3, member.attitude);
     if (raw?.attitude != null && raw?.attitudeChange == null) member.attitude = clampInt(raw.attitude, -3, 3, member.attitude);
     if (["alive", "dead", "missing", "gone"].includes(raw?.status)) member.status = raw.status;
+    // Fixed facts are written once: a later scene can't turn her into him or the bow into a sword.
+    const look = str(raw?.look, 100);
+    if (look && !member.look) member.look = look;
     const now = str(raw?.now ?? raw?.standing, 120);
     if (now) member.standing = now;
     member.location = str(raw?.location, 80) || location || member.location;

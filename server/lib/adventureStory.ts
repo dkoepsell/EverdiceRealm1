@@ -79,6 +79,12 @@ function sessionTurns(session: SessionRow, before: number): StoryTurn[] {
   return turns;
 }
 
+/** A comparable key for a scene's prose: lowercase letters and digits, first 160. */
+function textKey(text: string | null | undefined): string {
+  const k = String(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 160);
+  return k.length >= 40 ? k : "";
+}
+
 export function buildAdventureStory(turnLog: TurnLogRow[], sessions: SessionRow[]): AdventureStory {
   const logged = [...turnLog].sort((a, b) => a.id - b.id);
   const firstLoggedAt = logged.length ? Date.parse(logged[0].createdAt) : Infinity;
@@ -87,8 +93,18 @@ export function buildAdventureStory(turnLog: TurnLogRow[], sessions: SessionRow[
   const chapters: StoryChapter[] = [];
   const orderedSessions = [...sessions].sort((a, b) => a.sessionNumber - b.sessionNumber);
 
+  // The session log and the turn log overlap around the moment the turn log began (their
+  // timestamps are written at slightly different points of the same turn). A session turn
+  // whose prose the turn log already has is that overlap: it and everything after it is
+  // told by the turn log, so the earlier part stops there.
+  const loggedText = new Set(logged.map((r) => textKey(r.narrative)).filter(Boolean));
+  let overlapped = false;
   for (const session of orderedSessions) {
-    const turns = sessionTurns(session, cutoff);
+    if (overlapped) break;
+    const all = sessionTurns(session, cutoff);
+    const at = all.findIndex((t) => loggedText.has(textKey(t.narrative)));
+    if (at >= 0) overlapped = true;
+    const turns = at >= 0 ? all.slice(0, at) : all;
     if (!turns.length) continue;
     chapters.push({
       key: `session-${session.sessionNumber}`,
@@ -129,7 +145,9 @@ export function buildAdventureStory(turnLog: TurnLogRow[], sessions: SessionRow[
   // With nothing older to fall back on, a turn log that opens past chapter 1
   // means the campaign was already underway when the log began.
   const hasEarlierPart = chapters.some((c) => c.key.startsWith("session-"));
-  const beginsPartway = trimmed || (!hasEarlierPart && (logged[0]?.chapterNumber ?? 1) > 1);
+  // A turn log that opens in chapter 1 tells the tale from its start, whatever the session log lost.
+  const logFromStart = !hasEarlierPart && logged.length > 0 && (logged[0].chapterNumber ?? 1) <= 1;
+  const beginsPartway = !logFromStart && (trimmed || (!hasEarlierPart && (logged[0]?.chapterNumber ?? 1) > 1));
 
   return { chapters, beginsPartway };
 }

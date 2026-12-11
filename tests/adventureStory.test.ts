@@ -86,6 +86,37 @@ console.log('trimmed history is flagged');
   check('a full log has lost its head', story.beginsPartway, true);
 }
 
+console.log('the overlap where the turn log begins is told once');
+{
+  const opening = 'Rain hammers the slate roofs of Ravenhollow as the bells toll for a dead king.';
+  const second = 'Thessaly meets you at the gate, hood up, a lantern swinging from her crossbow.';
+  const story = buildAdventureStory(
+    [
+      { id: 1, actorName: 'Koep', characterName: 'Doug', choice: null, narrative: opening, chapterNumber: 1, createdAt: '2026-11-01T00:00:05Z' },
+      { id: 2, actorName: 'Koep', characterName: 'Doug', choice: 'Go to the gate', narrative: second, chapterNumber: 1, createdAt: '2026-11-01T00:01:05Z' },
+    ],
+    [{
+      sessionNumber: 1,
+      title: 'S',
+      // Written a few seconds before the turn-log rows for the same turns.
+      actionLog: [narr(opening, '2026-11-01T00:00:00Z'), act('Go to the gate', '2026-11-01T00:01:00Z'), narr(second, '2026-11-01T00:01:00Z')],
+    }],
+  );
+  check('no duplicate "Earlier in the tale"', story.chapters.map(c => c.title), ['Chapter 1']);
+  check('the chronicle starts at the start', story.beginsPartway, false);
+}
+
+console.log('a log that starts at chapter 1 is not partway, even if the session log was trimmed');
+{
+  const log = Array.from({ length: ACTION_LOG_CAP }, (_, i) =>
+    i % 2 ? narr(`reply ${i} with enough words in it to be a real scene of the story`, '2026-12-01T00:00:00Z') : act(`move ${i}`, '2026-12-01T00:00:00Z'));
+  const story = buildAdventureStory(
+    [{ id: 1, actorName: 'K', characterName: 'D', choice: null, narrative: 'The opening.', chapterNumber: 1, createdAt: '2026-11-01T00:00:00Z' }],
+    [{ sessionNumber: 1, title: 'S', actionLog: log }],
+  );
+  check('not partway', story.beginsPartway, false);
+}
+
 console.log('nothing recorded');
 {
   const story = buildAdventureStory([], [{ sessionNumber: 1, title: 'S', actionLog: null }]);

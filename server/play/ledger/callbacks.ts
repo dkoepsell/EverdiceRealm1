@@ -61,7 +61,7 @@ function metLines(ledger: Ledger, max: number): string[] {
     .filter((c) => c.status !== "dead" && c.status !== "gone" && c.timesMet > 0)
     .sort((a, b) => b.lastSeenTurn - a.lastSeenTurn)
     .slice(0, max)
-    .map((c) => `${c.name}${c.role ? `, ${c.role}` : ""} (${attitudeLabel(c.attitude).toLowerCase()}${c.standing ? `; now: ${c.standing}` : ""})`);
+    .map((c) => `${c.name}${c.role ? `, ${c.role}` : ""}${c.look ? ` [${c.look}]` : ""} (${attitudeLabel(c.attitude).toLowerCase()}${c.standing ? `; now: ${c.standing}` : ""})`);
 }
 function goneLines(ledger: Ledger): string[] {
   return ledger.cast
@@ -70,6 +70,15 @@ function goneLines(ledger: Ledger): string[] {
     .slice(0, 8)
     .map((c) => `${c.name} (${c.status === "dead" ? "dead" : c.standing || "out of the story"})`);
 }
+/** Places the party has been, most recent first, with what changed there. */
+function placeLines(ledger: Ledger, max: number): string[] {
+  return [...(ledger.places ?? [])]
+    .sort((a, b) => b.lastVisitedTurn - a.lastVisitedTurn)
+    .slice(0, max)
+    .map((p) => `${p.name}${p.changedSince ? ` (${p.changedSince})` : ""}`);
+}
+const PLACE_RULE = "Keep these places where and as they were: same names, same layout, same people in charge.";
+
 /** The open threads, at most three, with any deadline and what to do when it's due. */
 function threadLines(ledger: Ledger): string[] {
   const turn = ledger.turn + 1;
@@ -83,7 +92,7 @@ function dueNow(ledger: Ledger): string[] {
   return liveThreads(ledger.threads).filter((t) => t.dueTurn != null && t.dueTurn <= turn).map((t) => `${t.dueLabel ? `${t.dueLabel}: ` : ""}${t.summary}`);
 }
 
-const MET_RULE = "They have ALREADY been introduced: never describe them arriving, being found or meeting the party for the first time, and keep what they already did and said (a confession stays confessed, a captive stays captive, a companion stays with the party).";
+const MET_RULE = "They have ALREADY been introduced: never describe them arriving, being found or meeting the party for the first time, and keep what they already did and said (a confession stays confessed, a captive stays captive, a companion stays with the party). Facts in [brackets] are fixed: keep their pronouns, looks and weapons exactly.";
 
 /** Prompt block: callbacks + the cast/threads the DM must keep consistent + the ledgerUpdates contract. */
 export function ledgerPromptBlock(ledger: Ledger, callbacks: Callback[]): string {
@@ -95,13 +104,14 @@ export function ledgerPromptBlock(ledger: Ledger, callbacks: Callback[]): string
   const lines = [
     callbacks.length ? `CALLBACKS (use at least one naturally): ${callbacks.map((c) => c.text).join(" ")}` : "",
     known.length ? `PEOPLE THE PARTY HAS MET (keep their names exact): ${known.join("; ")}. ${MET_RULE}` : "",
+    placeLines(ledger, 6).length ? `PLACES ALREADY VISITED: ${placeLines(ledger, 6).join("; ")}. ${PLACE_RULE}` : "",
     gone.length ? `OUT OF THE STORY (surrendered, fled, sent off or dead: never bring them back unless the player goes after them, and never reuse their names for new enemies): ${gone.join("; ")}` : "",
     open.length
       ? `OPEN THREADS (at most ${MAX_OPEN_THREADS}; move one forward this scene; open a new one only by resolving or dropping one): ${open.join(" | ")}`
       : `OPEN THREADS: none yet. Open at most one this scene, from the story.`,
     due.length ? `DEADLINE DUE NOW: ${due.join(" | ")}. It happens this scene whether or not the party is there: show it or its consequence, then resolve or drop the thread.` : "",
     rep ? `REPUTATION: the party is known as ${rep.word}. NPCs react to it.` : "",
-    `LEDGER: return "ledgerUpdates" with what changed this scene: {"cast": [{"name", "role"?, "want"?, "attitudeChange" (-2..2)?, "status" ("alive"|"dead"|"missing"|"gone")?, "now"? (where things stand with them, one line), "secret"?, "promise"? (what the NPC now owes or was promised)}] for every named NPC who appears, "threadsOpened": [{"summary", "dueInScenes"? (only for a real deadline in the story), "dueLabel"? ("the execution at dawn")}], "threadsResolved": [summary], "threadsDropped": [summary], "threadHeat": [{"summary", "heat" 0..3}], "deed": {"summary" (second person, past tense), "tag": "mercy|cruelty|cunning|bravery|greed|loyalty|betrayal|generosity|honesty|deceit|piety|curiosity"} only for a notable act, "placeChanged": {"name", "change"}, "itemOfNote": {"name", "note"}}. Express NPC goodwill or cost through attitudeChange.`,
+    `LEDGER: return "ledgerUpdates" with what changed this scene: {"cast": [{"name", "role"?, "want"?, "attitudeChange" (-2..2)?, "status" ("alive"|"dead"|"missing"|"gone")?, "now"? (where things stand with them, one line), "look"? (the first time they appear: pronouns, one physical detail, weapon if any, e.g. "she/her; grey braid; crossbow"), "secret"?, "promise"? (what the NPC now owes or was promised)}] for every named NPC who appears, "threadsOpened": [{"summary", "dueInScenes"? (only for a real deadline in the story), "dueLabel"? ("the execution at dawn")}], "threadsResolved": [summary], "threadsDropped": [summary], "threadHeat": [{"summary", "heat" 0..3}], "deed": {"summary" (second person, past tense), "tag": "mercy|cruelty|cunning|bravery|greed|loyalty|betrayal|generosity|honesty|deceit|piety|curiosity"} only for a notable act, "placeChanged": {"name", "change"}, "itemOfNote": {"name", "note"}}. Express NPC goodwill or cost through attitudeChange.`,
   ];
   return lines.filter(Boolean).join("\n");
 }
@@ -133,6 +143,7 @@ export function ledgerStreamLine(ledger: Ledger, callbacks: Callback[]): string 
   return [
     callbacks.length ? `CALLBACKS (weave at least one in naturally): ${callbacks.map((c) => c.text).join(" ")}` : "",
     known.length ? `People the party has already met (prefer them to new faces; at most one new named NPC every 3 scenes): ${known.join("; ")}. ${MET_RULE}` : "",
+    placeLines(ledger, 5).length ? `Places already visited: ${placeLines(ledger, 5).join("; ")}. ${PLACE_RULE}` : "",
     gone.length ? `Out of the story, do not bring back or reuse their names: ${gone.join("; ")}` : "",
     open.length ? `Open threads (move one forward; don't open more than ${MAX_OPEN_THREADS}): ${open.join(" | ")}` : "",
     due.length ? `Due now, happening this scene: ${due.join(" | ")}` : "",

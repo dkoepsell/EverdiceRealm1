@@ -55,6 +55,8 @@ import { buildTurnPrompt } from "./play/prompt";
 import { loadLedger, saveLedger } from "./play/ledger/store";
 import { type ChapterPlan, chapterPromptBlock, chapterStreamLine, mergeQuests, planChapter } from "./play/story/chapterPlan";
 import { isLeader as isLeaderFoe } from "./play/combat/morale";
+import { isAskTurn, partyGearLine, scrubMechanics, tableRulesBlock } from "./play/story/tableRules";
+import { type FinaleState, BRINK_LINE, endingPromptLine, matchFinaleChoice, OFFER_LINE, writeEpilogue, writeFinaleChoices } from "./play/story/finale";
 import { mergeLedgerUpdates } from "./play/ledger/merge";
 import { buildRecap, ledgerPromptBlock, ledgerStreamLine, selectCallbacks } from "./play/ledger/callbacks";
 import { detectStall, mysteryPromptBlock, mysteryStreamLine, rememberChoice } from "./play/ledger/mystery";
@@ -466,6 +468,21 @@ For environment descriptions, rotate through:
 - Construction materials: brick, timber, packed earth, rough-hewn stone, polished marble
 - Age indicators: rust, moss, erosion, fresh tool marks, recent repairs
 `;
+
+/** A seed that changes every combat round: the turn plus everyone's hit points. */
+function barkSeed(state: any): number {
+  const hp = (Array.isArray(state?.combatants) ? state.combatants : []).reduce((n: number, c: any) => n + (Number(c?.currentHp ?? c?.hp) || 0), 0);
+  return (Number(state?.turnsInChapter) || 0) * 131 + hp * 7;
+}
+
+/** A short JSON-producing call on the fast model (chapter plans, ending choices, epilogues). */
+function askFast(userId: number | undefined, maxTokens = 500) {
+  return async (prompt: string) => {
+    const { client, model } = await getFastAIClient(userId);
+    const r = await client.chat.completions.create({ model, messages: [{ role: "user", content: prompt }], temperature: 0.7, max_tokens: maxTokens });
+    return r.choices?.[0]?.message?.content ?? "";
+  };
+}
 
 /** Write the plan for a chapter (server/play/story/chapterPlan.ts) from the story so far. Never throws. */
 async function makeChapterPlan(campaign: any, chapter: number, totalChapters: number, storyState: any, ledger: any, userId: number | undefined, previous: ChapterPlan | null): Promise<ChapterPlan> {
@@ -18792,15 +18809,25 @@ Instead, describe environments that MATCH the campaign's actual setting and the 
       const p4 = preTurn(turnFlags, sessionStoryState, campaign);
       // Combat pacing: one fight a chapter at most, unless the player starts one.
       const playerAttacks = intent === 'attack' || detectAttackIntent(String(choice ?? '')).isAttack;
-      const foughtThisChapter = (Array.isArray((directorState as any).chapterBeats) ? (directorState as any).chapterBeats : []).some((b: string) => b === 'combat' || b === 'skirmish');
-      if (p4.trigger && p4.trigger.beat === 'combat' && foughtThisChapter && !sessionStoryState.inCombat && !playerAttacks) {
-        // A threat clock that fills after this chapter's fight bears down as pressure, not a second battle.
+      // Fights are counted directly (storyState.fights), not only from the deck's beats: a fight
+      // the story text starts and the combat screen plays out never shows up there.
+      const fightsSoFar = (sessionStoryState.fights && sessionStoryState.fights.chapter === currentChapter) ? Number(sessionStoryState.fights.count) || 0 : 0;
+      const foughtThisChapter = fightsSoFar > 0 || (Array.isArray((directorState as any).chapterBeats) ? (directorState as any).chapterBeats : []).some((b: string) => b === 'combat' || b === 'skirmish');
+      if (foughtThisChapter && Array.isArray((directorState as any).chapterBeats) && !(directorState as any).chapterBeats.some((b: string) => b === 'combat' || b === 'skirmish')) {
+        (directorState as any).chapterBeats = [...(directorState as any).chapterBeats, 'combat'];
+      }
+      // Answers first: a turn where the player asks gets its answer before any danger.
+      const askTurn = !sessionStoryState.inCombat && isAskTurn(String(choice ?? ''), intent);
+      if (p4.trigger && p4.trigger.beat === 'combat' && (foughtThisChapter || askTurn) && !sessionStoryState.inCombat && !playerAttacks) {
+        // A threat clock that fills after this chapter's fight (or while the player is asking)
+        // bears down as pressure, not a battle.
         (p4.trigger as any).beat = 'pressure';
       }
-      const baseTurnBeat = p4.trigger && !sessionStoryState.inCombat ? p4.trigger.beat : beatForTurn(directorState, {
+      let baseTurnBeat = p4.trigger && !sessionStoryState.inCombat ? p4.trigger.beat : beatForTurn(directorState, {
         inCombat: !!sessionStoryState.inCombat,
         attackIntent: playerAttacks,
       });
+      if (baseTurnBeat === 'skirmish' && !playerAttacks && (foughtThisChapter || askTurn)) baseTurnBeat = 'pressure';
       // Danger spec: a planned skirmish or hazard for this scene, and last scene's hazard resolved.
       const turnPacing = resolvePacing(campaign);
       const turnFoes = turnFlags.dangerPacing ? await loadFoes(campaign as any) : [];
@@ -18898,9 +18925,21 @@ Instead, describe environments that MATCH the campaign's actual setting and the 
       if (Array.isArray(sessionStoryState.lastMorale) && sessionStoryState.lastMorale.length) {
         promptExtras.context += `\nTHE ENEMY BROKE last exchange (decided by the game): ${sessionStoryState.lastMorale.join(' ')} Show it at the start of this scene. They are out of the story unless the party goes after them.\n`;
       }
+      promptExtras.context += `\n${tableRulesBlock({ ask: askTurn })}\n`;
+      {
+        const gearChars = (await Promise.all(Array.from(new Set((participants || []).map((p: any) => p.characterId).filter(Boolean)))
+          .map((cid) => storage.getCharacter(cid as number).catch(() => null)))).filter(Boolean) as any[];
+        const gear = partyGearLine([...gearChars, ...turnCompanions]);
+        if (gear) promptExtras.context += `${gear}\n`;
+      }
       if (foughtThisChapter && !sessionStoryState.inCombat && !playerAttacks) {
         promptExtras.context += `\nCOMBAT PACING: this chapter has already had its fight. Danger now comes as pressure, hazards, chases, threats or hard choices, NOT a new battle: do not set "inCombat" and do not have enemies attack, unless the player attacks.\n`;
       }
+      // The ending (server/play/story/finale.ts): once the game has offered the ending choices,
+      // this turn plays the one the player took, and it is the last.
+      const finaleState: FinaleState | null = (sessionStoryState.finale && Array.isArray(sessionStoryState.finale.choices)) ? sessionStoryState.finale : null;
+      const finaleChosen = isOnFinalChapter && finaleState && !finaleState.chosen ? matchFinaleChoice(finaleState, String(choice ?? '') || 'Continue') : null;
+      if (finaleChosen) promptExtras.context += `\n${endingPromptLine(finaleChosen)}\n`;
       // Real chapters: this chapter's plan (goal, place, what it carries). Written when the
       // chapter opened; a campaign from before plans existed gets one on its next turn.
       let turnChapterPlan: ChapterPlan | null = (sessionStoryState.chapterPlan && sessionStoryState.chapterPlan.chapter === currentChapter) ? sessionStoryState.chapterPlan : null;
@@ -20248,7 +20287,7 @@ ${cachedNarrative}
 
       let rawContent = response ? response.choices[0].message.content : null;
       let storyAdvancement: any = fastRound
-        ? fastRoundAdvancement(sessionStoryState, cachedNarrative || fastRoundNarrative(rollResult, sessionStoryState.combatants, combatBark(turnCompanions, turnBonds, rollResult, Number(sessionStoryState.turnsInChapter) || 0)))
+        ? fastRoundAdvancement(sessionStoryState, cachedNarrative || fastRoundNarrative(rollResult, sessionStoryState.combatants, combatBark(turnCompanions, turnBonds, rollResult, barkSeed(sessionStoryState))))
         : tryParseStoryJson(rawContent);
       if (fastRound) console.log(`[Advance Story] Fast combat round for campaign ${campaignId}: no model call`);
 
@@ -20299,6 +20338,8 @@ ${cachedNarrative}
         deleteCachedNarrative(campaignId, req.user!.id);
       }
       console.log(`[Advance Story] AI response received - narrative length: ${storyAdvancement.narrative?.length || 0}, choices: ${storyAdvancement.choices?.length || 0}${cachedNarrative ? ' (cached narrative forced verbatim)' : ''}`);
+      // Game numbers ("six hit points between him and the ground") are bookkeeping, not story.
+      if (typeof storyAdvancement.narrative === 'string') storyAdvancement.narrative = scrubMechanics(storyAdvancement.narrative);
 
       // Calculate XP and item rewards based on story advancement
       let xpAwarded = 0;
@@ -21706,8 +21747,8 @@ ${cachedNarrative}
       let nowInCombat = storyAdvancement.storyState?.inCombat || false;
       // One fight a chapter: after it, the model can't start another on its own (a planned
       // skirmish or the player's own attack still can). Enemies it named become a threat, not a fight.
-      if (turnFlags.beats && !wasInCombat && nowInCombat && foughtThisChapter && turnDanger.plan?.kind !== 'skirmish' && !playerAttacks) {
-        console.log(`[Combat pacing] chapter ${currentChapter} already had its fight: not starting another from the fiction`);
+      if (!wasInCombat && nowInCombat && (foughtThisChapter || askTurn) && turnDanger.plan?.kind !== 'skirmish' && !playerAttacks) {
+        console.log(`[Combat pacing] ${askTurn ? 'the player asked a question' : `chapter ${currentChapter} already had its fight`}: not starting a fight from the fiction`);
         if (storyAdvancement.storyState) {
           storyAdvancement.storyState.inCombat = false;
           if (Array.isArray(storyAdvancement.storyState.combatants)) {
@@ -21716,6 +21757,14 @@ ${cachedNarrative}
         }
         nowInCombat = false;
       }
+      // Leaders still standing when a fight ends left it (fled, fell back, slipped away in the
+      // story text): they're out of the story, like the ones who surrendered.
+      const leadersWhoLeft: string[] = (wasInCombat && !nowInCombat)
+        ? (Array.isArray(currentStoryState.combatants) ? currentStoryState.combatants : [])
+            .filter((c: any) => (c?.type === 'enemy' || c?.type === 'boss') && isLeaderFoe(c) && c?.status !== 'defeated' && !(typeof c?.currentHp === 'number' && c.currentHp <= 0))
+            .filter((c: any) => !(Array.isArray(storyAdvancement.storyState?.combatants) ? storyAdvancement.storyState.combatants : []).some((n: any) => n?.name === c.name && (n?.status === 'defeated' || (typeof n?.currentHp === 'number' && n.currentHp <= 0))))
+            .map((c: any) => String(c.name))
+        : [];
       
       // CRITICAL: Do NOT set combatCompleted just because AI says inCombat changed to false.
       // Combat can only end legitimately when:
@@ -22168,7 +22217,9 @@ ${cachedNarrative}
           .filter((c: any) => (c?.type === 'enemy' || c?.type === 'boss') && ['fled', 'surrendered', 'evaded', 'defeated'].includes(String(c?.status)) && isLeaderFoe(c))
           .map((c: any) => String(c.name));
         const prevGone: string[] = Array.isArray(currentStoryState.goneFoes) ? currentStoryState.goneFoes : [];
-        mergedStoryState.goneFoes = Array.from(new Set([...prevGone, ...turnFoesOut])).slice(-30);
+        mergedStoryState.goneFoes = Array.from(new Set([...prevGone, ...turnFoesOut, ...leadersWhoLeft])).slice(-30);
+        // Fights this chapter, counted where they start (the director's beats miss fights the story text starts).
+        mergedStoryState.fights = { chapter: currentChapter, count: fightsSoFar + (!wasInCombat && nowInCombat ? 1 : 0) };
         const broke = (p4Mid.notes || []).filter((n: string) => /flees|surrenders|break/i.test(n));
         if (broke.length) mergedStoryState.lastMorale = broke; else delete mergedStoryState.lastMorale;
       }
@@ -22238,6 +22289,31 @@ ${cachedNarrative}
       }
       
       // Add movement choices if not in combat
+      // The ending: the chosen one completes the campaign; at scene 8 of the final chapter the
+      // game offers ending choices that answer the campaign question in place of the model's.
+      const finaleCtx = () => ({
+        campaignTitle: campaign.title,
+        campaignQuestion: (campaign as any).campaignQuestion ?? null,
+        heroNames: (participants || []).map((p: any) => p.character?.name).filter(Boolean),
+        companions: turnCompanions.map((c) => c.name),
+        ledger: turnLedger,
+        quests: Array.isArray(storyAdvancement.storyState?.activeQuests) ? storyAdvancement.storyState.activeQuests : (Array.isArray(currentStoryState.activeQuests) ? currentStoryState.activeQuests : []),
+        lastNarrative: String(storyAdvancement.narrative ?? ''),
+        chapterGoal: turnChapterPlan?.goal ?? null,
+      });
+      let nextFinaleState: FinaleState | null = finaleState;
+      if (finaleChosen && finaleState) {
+        storyAdvancement.isCampaignFinale = true;
+        storyAdvancement.endingType = storyAdvancement.endingType || finaleChosen.endingType;
+        nextFinaleState = { ...finaleState, chosen: finaleChosen };
+      } else if (isOnFinalChapter && !finaleState && !storyAdvancement.isCampaignFinale && !nowInCombat
+        && finalChapterScenes + 1 >= FINALE_FORCED_DECISION) {
+        const endings = await writeFinaleChoices(finaleCtx(), askFast(req.user?.id, 600));
+        storyAdvancement.choices = endings.map((e) => ({ text: e.text, type: 'action', requiresDiceRoll: false, finaleEnding: e.endingType }));
+        nextFinaleState = { offeredAt: Number(sessionStoryState.turnsInChapter) || 0, choices: endings };
+        console.log(`[finale] campaign ${campaignId}: offered ${endings.length} ending choices`);
+      }
+      if (nextFinaleState) mergedStoryState.finale = nextFinaleState;
       let finalChoices = storyAdvancement.choices || [];
       const inCombat = mergedStoryState.inCombat;
       
@@ -22531,7 +22607,8 @@ ${cachedNarrative}
         // Enemies the fight let go (surrendered, fled) stay out of the story.
         const goneFoes = (Array.isArray(storyAdvancement.storyState?.combatants) ? storyAdvancement.storyState.combatants : [])
           .filter((c: any) => (c?.type === 'enemy' || c?.type === 'boss') && ['fled', 'surrendered', 'evaded'].includes(String(c?.status)))
-          .map((c: any) => ({ name: String(c.name), why: c.status === 'surrendered' ? 'surrendered and was let go' : 'fled the fight' }));
+          .map((c: any) => ({ name: String(c.name), why: c.status === 'surrendered' ? 'surrendered and was let go' : 'fled the fight' }))
+          .concat(leadersWhoLeft.map((name) => ({ name, why: 'left the fight' })));
         ledgerMerge = mergeLedgerUpdates(turnLedger, (storyAdvancement as any).ledgerUpdates, {
           location: (mergedStoryState as any).location ?? currentLocation,
           news: p4.trigger?.villainStep && turnVillain ? [`${turnVillain.name}: ${p4.trigger.villainStep}`] : [],
@@ -24544,8 +24621,13 @@ Choices should include 4 options with at least 2 requiring dice rolls.
           : turnsNowForGate;
         console.log(`[Chapter Gate] scenesThisChapter=${scenesThisChapter} (turnsInChapter=${turnsNowForGate}, lastGateTurns=${lastGateTurns ?? 'none'})`);
 
+        // A chapter never ends mid-fight: the gate and the cap wait for the fight to finish.
+        const fightOngoing = !!mergedStoryState.inCombat;
+        if (fightOngoing && (storyAdvancement.chapterGateMet || scenesThisChapter >= PACING_HARD_CAP)) {
+          console.log(`[Chapter Gate] waiting: a fight is still on`);
+        }
         // Chapter gate advancement (meaning-based) with validation against defined gates
-        if (storyAdvancement.chapterGateMet) {
+        if (storyAdvancement.chapterGateMet && !fightOngoing) {
           const gate = storyAdvancement.chapterGateMet;
           const definedGates = (campaign as any).chapterGates || [];
           const matchingGate = definedGates.find((g: any) => g.chapter === gate.gateId);
@@ -24594,7 +24676,7 @@ Choices should include 4 options with at least 2 requiring dice rolls.
 
         // HARD-CAP FAILSAFE: If enough scenes pass in this chapter without a gate being met, force-advance
         const CHAPTER_HARD_CAP_R2 = PACING_HARD_CAP;
-        if (!doctrineUpdates.currentSession && scenesThisChapter >= CHAPTER_HARD_CAP_R2 && currentChapter < totalChapters) {
+        if (!doctrineUpdates.currentSession && !fightOngoing && scenesThisChapter >= CHAPTER_HARD_CAP_R2 && currentChapter < totalChapters) {
           doctrineUpdates.currentSession = currentChapter + 1;
           doctrineChanged = true;
           advancedToChapter = currentChapter + 1;
@@ -24800,7 +24882,7 @@ Choices should include 4 options with at least 2 requiring dice rolls.
         if (forceCompletion) {
           console.log(`[Campaign Force-Complete] ${forceReason} — campaign ${campaignId}`);
           storyAdvancement.isCampaignFinale = true;
-          storyAdvancement.endingType = 'destiny_fulfilled';
+          // The ending type comes from the written epilogue below, not a stock "destiny fulfilled".
         }
       }
       
@@ -24956,7 +25038,10 @@ Choices should include 4 options with at least 2 requiring dice rolls.
         let earnedTrait = '';
         
         // Generate campaign completion title based on ending type
-        const completionEndingType = storyAdvancement.endingType || 'standard_resolution';
+        // The epilogue is written for the ending, not copied from the last scene: what came of
+        // each thread, the campaign question and every companion (server/play/story/finale.ts).
+        const writtenEpilogue = await writeEpilogue(finaleCtx(), finaleChosen, forceCompletion, askFast(req.user?.id, 900));
+        const completionEndingType = storyAdvancement.endingType || writtenEpilogue.endingType || 'standard_resolution';
         
         const titleMap: Record<string, string> = {
           'sealed_gate': 'Gatekeeper',
@@ -25101,7 +25186,7 @@ Choices should include 4 options with at least 2 requiring dice rolls.
           chaptersCompleted: currentChapter,
           totalChapters,
           questsCompleted: completedQuestCount,
-          epilogue: storyAdvancement.narrative,
+          epilogue: writtenEpilogue.epilogue || storyAdvancement.narrative,
           endingType: completionEndingType,
           stakesSummary,
           earnedTitle,
@@ -25605,6 +25690,15 @@ Respond with JSON:
         scenesInFinalChapter(toLogArray((campaign as any).narrativeLog), storyState.turnsInChapter || 0),
       );
       const campaignQuestion = (campaign as any).campaignQuestion || '';
+      // Table rules the narrator keeps every scene: answer questions before trouble arrives, keep
+      // game numbers out of the prose, and give traps a warning (server/play/story/tableRules.ts).
+      const streamTableLine = [tableRulesBlock({ ask: !inCombat && isAskTurn(String(choice ?? ''), intent) }), partyGearLine([...validCharacters as any[], ...streamCompanions])].filter(Boolean).join('\n');
+      // The ending: if the game offered ending choices last turn, this scene is the one chosen.
+      const streamFinaleState: FinaleState | null = (storyState.finale && Array.isArray(storyState.finale.choices) && !storyState.finale.chosen) ? storyState.finale : null;
+      const streamEndingLine = streamFinaleState && currentChapter >= totalChapters
+        ? endingPromptLine(matchFinaleChoice(streamFinaleState, String(choice ?? '') || 'Continue') ?? { text: 'Continue', endingType: 'their_own_way' })
+        : (currentChapter >= totalChapters && !storyState.finale && scenesInFinalChapter(toLogArray((campaign as any).narrativeLog), storyState.turnsInChapter || 0) + 1 >= 8 ? BRINK_LINE : '');
+      const streamFoughtAlready = (storyState.fights && storyState.fights.chapter === currentChapter && storyState.fights.count > 0);
 
       const recentSessions = sessions.slice(-5);
       const recentTitles = recentSessions.map(s => s.title).filter(Boolean);
@@ -25713,7 +25807,7 @@ Current Story State: ${JSON.stringify({
 })}
 
 The player chose: "${choice || "Continue the adventure"}"
-${describeRollForNarrator(rollResult, streamActor?.name)}${streamCastLine}${intent === 'attack' && !rollResult ? attackIntentDirective() : ''}${streamBeat ? `\n${beatPromptLine(streamDanger?.beat ?? streamBeat)} (Write only the prose; the choices are written separately.)\n` : ''}${streamLedgerLine ? `\n${streamLedgerLine}\n` : ''}${storyState.chapterPlan && storyState.chapterPlan.chapter === (campaign.currentSession || 1) ? `\n${chapterStreamLine(storyState.chapterPlan)}\n` : ''}${!inCombat && intent !== 'attack' && (Array.isArray(storyState.director?.chapterBeats) ? storyState.director.chapterBeats : []).some((b: string) => b === 'combat' || b === 'skirmish') && !(streamDanger?.beat === 'skirmish') ? `\nThis chapter has already had its fight: no new battle starts in this scene unless the player attacks. Danger comes as pressure, a chase, a hazard or a hard choice.\n` : ''}${streamP4Line.trim() ? `\n${streamP4Line}\n` : ''}${streamDanger?.promptLine ? `\n${streamDanger.promptLine}\n` : ''}${streamPartyLine ? `\n${streamPartyLine}\n` : ''}${streamCharLine ? `\n${streamCharLine}\n` : ''}${streamQuestHook ? `\n${streamQuestHook}\n` : ''}
+${describeRollForNarrator(rollResult, streamActor?.name)}${streamCastLine}${streamEndingLine ? `\n${streamEndingLine}\n` : ''}\n${streamTableLine}\n${intent === 'attack' && !rollResult ? attackIntentDirective() : ''}${streamBeat ? `\n${beatPromptLine(streamDanger?.beat ?? streamBeat)} (Write only the prose; the choices are written separately.)\n` : ''}${streamLedgerLine ? `\n${streamLedgerLine}\n` : ''}${storyState.chapterPlan && storyState.chapterPlan.chapter === (campaign.currentSession || 1) ? `\n${chapterStreamLine(storyState.chapterPlan)}\n` : ''}${!inCombat && intent !== 'attack' && (streamFoughtAlready || (Array.isArray(storyState.director?.chapterBeats) ? storyState.director.chapterBeats : []).some((b: string) => b === 'combat' || b === 'skirmish')) && !(streamDanger?.beat === 'skirmish') ? `\nThis chapter has already had its fight: no new battle starts in this scene unless the player attacks. Danger comes as pressure, a chase, a hazard or a hard choice.\n` : ''}${streamP4Line.trim() ? `\n${streamP4Line}\n` : ''}${streamDanger?.promptLine ? `\n${streamDanger.promptLine}\n` : ''}${streamPartyLine ? `\n${streamPartyLine}\n` : ''}${streamCharLine ? `\n${streamCharLine}\n` : ''}${streamQuestHook ? `\n${streamQuestHook}\n` : ''}
 ${resolveFlags(campaign).promptDiet ? `${antiRepeatBlock(recentTitles, recentLocations, { ledger: resolveFlags(campaign).ledger })}
 ` : `ANTI-REPETITION — DO NOT reuse these:
 - Recent titles: ${recentTitles.map(t => `"${t}"`).join(', ')}
@@ -25735,7 +25829,7 @@ No JSON, no choices, no game mechanics — just the story text.${streamCast && !
 
       // Danger spec Phase 5: a routine combat round streams its one line at once, no model call.
       if (isFastRound(resolveFlags(campaign), storyState, rollResult, { plannedThreat: !!streamDanger?.plan, clockFired: !!streamP4.trigger })) {
-        const line = fastRoundNarrative(rollResult, storyState.combatants, combatBark(streamCompanions, streamBonds, rollResult, Number(storyState.turnsInChapter) || 0));
+        const line = fastRoundNarrative(rollResult, storyState.combatants, combatBark(streamCompanions, streamBonds, rollResult, barkSeed(storyState)));
         sendEvent("narrative", { text: line });
         setCachedNarrative(campaignId, req.user!.id, line);
         sendEvent("complete", { narrative: line, fastRound: true });

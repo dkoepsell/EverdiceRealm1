@@ -32,6 +32,8 @@ export interface CastMember {
   timesMet: number;
   /** Where things stand with them now, one line ("travels with the party", "confessed, let go"). */
   standing?: string;
+  /** Fixed facts, set the first time they appear and kept: pronouns, one look, their weapon ("she/her; grey braid; crossbow"). */
+  look?: string;
 }
 
 export interface Thread {
