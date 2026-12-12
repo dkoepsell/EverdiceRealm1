@@ -52,6 +52,9 @@ button{font:inherit;color:inherit}
 #turnbar span.now{outline:3px solid #fff}
 #tip{position:fixed;pointer-events:none;padding:5px 8px;font-size:13px;z-index:20;display:none;max-width:260px}
 #tip b{font-family:"Pixelify Sans"}
+#goal{max-width:min(280px,46vw);padding:6px 10px;font-size:13px;line-height:1.4}#goal:empty{display:none}#goal b{font-family:"Pixelify Sans";color:var(--edge)}
+#coach{position:fixed;left:50%;top:60px;transform:translateX(-50%);width:min(460px,calc(100vw - 20px));padding:10px 14px;font-size:14px;line-height:1.5;z-index:25;display:none}
+.rules details{border-bottom:1px solid #333;padding:4px 0}.rules summary{cursor:pointer;color:var(--ink)}.rules p{margin:4px 0 6px;color:var(--dim);font-size:14px}
 .modal{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.55);z-index:30}
 .modal.open{display:grid}
 .card{width:min(680px,94vw);max-height:88vh;overflow:auto;padding:16px 18px}
@@ -82,7 +85,7 @@ button{font:inherit;color:inherit}
 .plate{position:absolute;transform:translate(-50%,-100%);font:700 11px "Pixelify Sans";text-shadow:1px 1px 0 #000,-1px 1px 0 #000;white-space:nowrap;text-align:center}
 .plate i{display:block;width:40px;height:5px;margin:2px auto 0;background:#3a1a1a;border:1px solid #000}.plate i b{display:block;height:100%;background:var(--red)}
 .loading{position:fixed;inset:0;display:grid;place-items:center;font:700 22px "Pixelify Sans";color:var(--edge);z-index:40;background:var(--bg)}
-@media(max-width:700px){#log{height:110px;width:calc(100vw - 20px);bottom:64px}#bar{max-width:calc(100vw - 20px);bottom:8px}#party{width:44vw}#mini{width:100px;height:100px}#prompt{bottom:180px}.pc .st{display:none}}
+@media(max-width:700px){#log{height:110px;width:calc(100vw - 20px);bottom:64px}#bar{max-width:calc(100vw - 20px);bottom:8px}#party{width:44vw}#mini{width:100px;height:100px}#prompt{bottom:180px}#coach{top:auto;bottom:190px}#goal{max-width:44vw;font-size:12px}.pc .st{display:none}}
 </style>
 <div class="loading" id="loading">Unrolling the map…</div>
 <canvas id="view" class="pixel" aria-label="The game world"></canvas>
@@ -90,12 +93,13 @@ button{font:inherit;color:inherit}
 <div id="party" aria-label="Party"></div>
 <div id="top">
   <div id="clock" class="panel">Day 1, 08:00<small>Morning</small></div>
+  <div id="goal" class="panel" aria-live="polite"></div>
   <canvas id="mini" class="panel" width="150" height="150" aria-label="Map"></canvas>
   <div id="toggles">
     <button class="btn" id="bSheet" title="Character sheet (C)">Sheet</button>
     <button class="btn" id="bJournal" title="Quests (J)">Quests</button>
     <button class="btn on" id="bPixel" title="Pixel look (P)">Pixel</button>
-    <button class="btn" id="bHelp" title="Help (H)">?</button>
+    <button class="btn" id="bHelp" title="How to play and the rules (H)">? Help</button>
     <button class="btn" id="bEverdice" title="Take your hero into the full Everdice game">Everdice ▸</button>
   </div>
 </div>
@@ -115,6 +119,7 @@ button{font:inherit;color:inherit}
 <div class="modal" id="handoffM" role="dialog" aria-modal="true" aria-labelledby="hoH"><div class="card panel" id="handoffC"></div></div>
 <div class="modal" id="sheetM" role="dialog" aria-modal="true"><div class="card panel" id="sheetC"></div></div>
 <div class="modal" id="journalM" role="dialog" aria-modal="true"><div class="card panel" id="journalC"></div></div>
+<div class="modal" id="helpM" role="dialog" aria-modal="true" aria-labelledby="helpH"><div class="card panel" id="helpC"></div></div>
 
 <div class="modal open" id="title" role="dialog" aria-modal="true" aria-labelledby="tH"><div class="card panel">
   <p class="px" style="margin:0;color:var(--dim)">Realm of Everdice</p>
