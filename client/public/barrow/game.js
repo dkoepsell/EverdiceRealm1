@@ -3,8 +3,12 @@ import * as THREE from "three";
 import { buildWorld } from "./world.js";
 import { makeFigure, animateFigure } from "./figures.js";
 import * as R from "./rules.js";
+import { teach as teachOnce, TIPS, helpHtml, setTeaching, resetTeaching } from "./teach.js";
 
 const $ = (id) => document.getElementById(id);
+const teach = (key) => teachOnce(key, log);
+const check = (c, ...a) => { if (c?.kind === "pc") teach("check"); return R.check(c, ...a); };
+const saveRoll = (c, ...a) => { if (c?.kind === "pc") teach("save"); return R.save(c, ...a); };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
@@ -288,17 +292,18 @@ function reveal(it, text) {
 }
 function triggerTrap(it, p) {
   it.found = true; reveal(it, "Click. A pressure plate!");
-  const s = R.save(p, it.save.a, it.save.dc);
+  const s = saveRoll(p, it.save.a, it.save.dc);
   log(s.text, "roll");
   if (!s.success) { const d = R.roll(it.save.dmg); log(`Darts hiss from the walls: ${d.text} ${it.save.type}.`, "hit"); hurt(p, d.total, it.save.type, null, false); }
   else log(`${p.name} twists aside.`, "good");
 }
 function search() {
+  teach("search");
   if (S.mode !== "explore") return;
   const L = leader();
   const near = W.interact.filter((it) => it.area === S.area && it.hidden && !it.found && cheb(L, it) <= 4);
   const who = best("perception"), who2 = best("investigation");
-  const a = R.check(who, "perception", null), b = R.check(who2, "investigation", null);
+  const a = check(who, "perception", null), b = check(who2, "investigation", null);
   log(a.text, "roll"); log(b.text, "roll"); S.min += 1;
   let any = false;
   for (const it of near) if (Math.max(a.total, b.total) >= it.dc) { reveal(it, `Found: ${it.name.toLowerCase()} (DC ${it.dc}).`); any = true; }
@@ -324,7 +329,7 @@ function checkDetection() {
       if (S.flags[`hid_${g}`] === S.day * 10000 + Math.floor(S.min / 10)) continue;
       // Group check: half the party must beat the foes' best passive Perception.
       const pp = Math.max(...list.map((f) => 10 + R.mod(f.ab.wis) + (f.key === "wolf" ? 3 : 0)));
-      const rolls = alive().map((p) => R.check(p, "stealth", pp));
+      const rolls = alive().map((p) => check(p, "stealth", pp));
       rolls.forEach((r) => log(r.text, "roll"));
       if (rolls.filter((r) => r.success).length * 2 >= rolls.length) { log(`Unseen (group Stealth vs passive Perception ${pp}). Click a foe to strike first.`, "good"); S.flags[`hid_${g}`] = S.day * 10000 + Math.floor(S.min / 10); S.flags.unseen = g; continue; }
       log("A foe spots you!", "bad");
@@ -360,7 +365,7 @@ function interact() {
   if (it.kind === "door") { changeArea(it.to); return; }
   if (it.kind === "sign") { log(`${it.name}: ${it.text}`, "say"); if (it.flag) { S.flags[it.flag] = true; } return; }
   if (it.kind === "trap") {
-    const r = R.check(best("thieves_tools"), "thieves_tools", 12); log(r.text, "roll");
+    const r = check(best("thieves_tools"), "thieves_tools", 12); log(r.text, "roll");
     if (r.success) { it.disarmed = true; it.used = true; A[it.area].setBlock(it.x, it.z, 0); if (it.mesh) it.mesh.material.color.set(0x55535f); log("The plate is jammed with a wedge. Safe.", "good"); }
     else log("Not quite. It's still live; better walk around it.", "bad");
     S.min += 1; updatePrompt(); return;
@@ -377,7 +382,8 @@ function lockDialog(it) {
   openDlg(it.name, "It's locked.", [], opts.map((o) => ({ ...o, close: true })));
 }
 function tryLock(it, who, skill, dc) {
-  const r = R.check(who, skill, dc); log(r.text, "roll"); S.min += 1;
+  teach("lock");
+  const r = check(who, skill, dc); log(r.text, "roll"); S.min += 1;
   if (!r.success) { log("It holds. You can try again.", "bad"); return; }
   it.used = true;
   if (it.kind === "lockdoor") { it.open = true; A[it.area].setBlock(it.x, it.z, 0); it.mesh.rotation.y = 1.3; it.mesh.position.x += 0.35; log("The door swings open.", "good"); }
@@ -403,6 +409,7 @@ function renderChips(chips, actions = []) {
   const bye = document.createElement("button"); bye.className = "btn"; bye.textContent = "Bye"; bye.onclick = closeDlg; box.appendChild(bye);
 }
 function talk(n) {
+  teach("talk");
   talking = n; const d = TALK[n.key];
   n.fig.rotation.y = Math.atan2(leader().x - n.x, leader().z - n.z);
   const greet = typeof d.greet === "function" ? d.greet() : d.greet;
@@ -415,7 +422,7 @@ function talkChips(d) {
     if (c.once && S.flags[`check_${d.name}_${topic}`] !== undefined) continue;
     const who = best(c.skill);
     chips.push({ label: `${c.label} (${who.name}, ${R.SKILL_NAME(c.skill)} ${R.sign(R.skillBonus(who, c.skill))}, DC ${c.dc})`, run: () => {
-      const r = R.check(who, c.skill, c.dc); log(r.text, "roll"); S.flags[`check_${d.name}_${topic}`] = r.success;
+      const r = check(who, c.skill, c.dc); log(r.text, "roll"); S.flags[`check_${d.name}_${topic}`] = r.success;
       const out = r.success ? c.ok : c.fail; const t = typeof out === "function" ? out() : out;
       $("dlgText").insertAdjacentHTML("beforeend", `<p><b>${esc(R.SKILL_NAME(c.skill))} ${r.success ? "succeeds" : "fails"} (${r.total} vs ${c.dc}).</b> ${linkify(t)}</p>`);
       renderChips(talkChips(d), d.actions?.() ?? []); bindLinks(); refresh();
@@ -441,6 +448,7 @@ new MutationObserver(bindLinks).observe($("dlgText"), { childList: true });
 // ── Rest ────────────────────────────────────────────────────────────────────
 function restMenu() {
   if (S.mode !== "explore") return;
+  teach("rest");
   const near = foes.some((f) => activeFoe(f) && cheb(f, leader()) < 14);
   openDlg("Rest", "<p>A short rest takes an hour: spend Hit Dice to heal, and Fighter, Wizard and Cleric features recover. A long rest takes eight hours and restores everything; it needs a safe place.</p>", [], [
     { label: "Short rest (1 hour)", close: true, run: () => near ? log("Not with enemies this close.", "bad") : shortRest() },
@@ -498,6 +506,7 @@ function startCombat(list, surpriseFoes) {
   CB = { order, i: -1, round: 1, foes: near };
   log(surpriseFoes ? "You strike from hiding! The foes are surprised." : "Roll for initiative!", surpriseFoes ? "good" : "bad");
   for (const f of near) f.fig.userData.ring.visible = false;
+  teach("initiative");
   renderTurnbar(); nextTurn();
 }
 function renderTurnbar() {
@@ -547,6 +556,7 @@ function endCombat(won) {
     const coins = killed.reduce((a, c) => a + (c.look.startsWith("goblin") || c.look === "bandit" ? R.rnd(6) + (c.key === "goblin_boss" ? 20 : 0) : 0), 0);
     S.gold += coins;
     log(`Victory! ${xp} XP split ${up.length} ways (${Math.floor(xp / up.length)} each)${coins ? `, and ${coins} gold from the fallen` : ""}.`, "good");
+    teach("xp");
     // Anyone at 0 HP but stable wakes with 1 HP after a while.
     for (const p of party) if (!p.dead && p.hp <= 0) { p.hp = 1; p.deathSaves = { ok: 0, fail: 0 }; log(`${p.name} comes round with 1 hit point.`, "good"); p.fig.rotation.z = 0; }
     if (!groupFoes("camp").length && !S.flags.camp_cleared) { S.flags.camp_cleared = true; log("The goblin camp is cleared. Captain Mara will want to hear.", "good"); }
@@ -606,7 +616,7 @@ async function combatMove(c, path) {
       for (const h of CB.order) {
         if (h === c || h.dead || h.hp <= 0 || isPC(h) === isPC(c) || !h.cb?.reaction || h.conditions.asleep) continue;
         const melee = h.attacks.find((a) => a.reach); if (!melee) continue;
-        if (cheb(h, c) <= 1 && cheb(h, n) > 1) { h.cb.reaction = false; log(`${h.name} makes an opportunity attack!`, "bad"); await attack(h, c, melee, { oa: true }); if (c.hp <= 0) return; }
+        if (cheb(h, c) <= 1 && cheb(h, n) > 1) { h.cb.reaction = false; log(`${h.name} makes an opportunity attack!`, "bad"); teach("opportunity"); await attack(h, c, melee, { oa: true }); if (c.hp <= 0) return; }
       }
     }
     c.cb.move--;
@@ -636,6 +646,7 @@ async function attack(att, tgt, atk, o = {}) {
   const isRanged = !!atk.range && (dist > 1 || !atk.reach) || o.spell;
   const longR = atk.range && dist > atk.range[0];
   const a = advFor(att, tgt, isRanged ? { long: longR } : null);
+  teach("attack"); if (a.adv.length || a.dis.length) teach("advantage");
   const r = R.d20(a.net, att.lucky);
   let bonus = o.spell ? R.spellAtk(att) : R.attackBonus(att, atk), extra = "";
   if (att.conditions.bless) { const b = R.rnd(4); bonus += b; extra = ` +${b} bless`; }
@@ -655,6 +666,7 @@ async function attack(att, tgt, atk, o = {}) {
   log(`${att.name} → ${tgt.name}, ${atk.name}: ${r.text} ${R.sign(o.spell ? R.spellAtk(att) : R.attackBonus(att, atk))}${extra} = ${total} vs AC ${ac}${why ? ` (${why})` : ""}: ${crit && hit ? "CRITICAL HIT!" : hit ? "hit" : "miss"}`, "roll");
   delete att.conditions.hidden; if (tgt.conditions.marked && !o.mark) delete tgt.conditions.marked;
   if (!hit) { await sleep(280); return false; }
+  if (crit) teach("crit");
   let expr = o.spell ? atk.dmg : R.damageExpr(att, atk);
   const d = R.roll(expr, crit);
   let dmg = d.total, txt = d.text;
@@ -664,7 +676,7 @@ async function attack(att, tgt, atk, o = {}) {
   log(`Damage: ${txt} ${atk.type}.`, "hit");
   if (o.mark) tgt.conditions.marked = true;
   hurt(tgt, dmg, atk.type, att, crit);
-  if (hit && atk.knockdown && conscious(tgt) && !tgt.conditions.prone) { const s = R.save(tgt, "str", atk.knockdown); log(s.text, "roll"); if (!s.success) { tgt.conditions.prone = true; log(`${tgt.name} is knocked prone.`, "bad"); } }
+  if (hit && atk.knockdown && conscious(tgt) && !tgt.conditions.prone) { const s = saveRoll(tgt, "str", atk.knockdown); log(s.text, "roll"); if (!s.success) { tgt.conditions.prone = true; log(`${tgt.name} is knocked prone.`, "bad"); } }
   await sleep(320);
   return true;
 }
@@ -678,17 +690,17 @@ function hurt(t, amount, type, src, crit) {
   if (isPC(t)) {
     if (t.hp <= 0) { t.deathSaves.fail += crit ? 2 : 1; log(`${t.name} takes damage while down: ${t.deathSaves.fail} death save failure${t.deathSaves.fail > 1 ? "s" : ""}.`, "bad"); if (t.deathSaves.fail >= 3) die(t); return; }
     const over = dmg - t.hp; t.hp -= dmg;
-    if (t.hp <= 0) { t.hp = 0; if (over >= t.maxHp) { log(`Massive damage: ${t.name} is killed outright.`, "bad"); die(t); return; } t.deathSaves = { ok: 0, fail: 0 }; t.stable = false; log(`${t.name} falls unconscious!`, "bad"); t.fig.rotation.z = Math.PI / 2; t.fig.position.y = A[t.area].hAt(t.x, t.z) + 0.15; }
-    if (t.conditions.concentrating && t.hp > 0) { const s = R.save(t, "con", Math.max(10, Math.floor(dmg / 2))); log(`Concentration: ${s.text}`, "roll"); if (!s.success) endConcentration(t); }
+    if (t.hp <= 0) { t.hp = 0; if (over >= t.maxHp) { log(`Massive damage: ${t.name} is killed outright.`, "bad"); die(t); return; } t.deathSaves = { ok: 0, fail: 0 }; t.stable = false; log(`${t.name} falls unconscious!`, "bad"); teach("dying"); t.fig.rotation.z = Math.PI / 2; t.fig.position.y = A[t.area].hAt(t.x, t.z) + 0.15; }
+    if (t.conditions.concentrating && t.hp > 0) { const s = saveRoll(t, "con", Math.max(10, Math.floor(dmg / 2))); log(`Concentration: ${s.text}`, "roll"); if (!s.success) endConcentration(t); }
     if (t.hp <= 0 && t.conditions.concentrating) endConcentration(t);
   } else {
     t.hp -= dmg;
-    if (t.hp <= 0 && t.fortitude && type !== "radiant" && !crit) { const s = R.save(t, "con", 5 + dmg); log(`Undead Fortitude: ${s.text}`, "roll"); if (s.success) { t.hp = 1; log(`${t.name} refuses to fall!`, "bad"); } }
-    if (t.hp <= 0) { t.hp = 0; t.dead = true; log(`${t.name} is slain.`, "good"); t.fig.rotation.z = Math.PI / 2; t.fig.position.y += 0.1; setTimeout(() => (t.gone = true), 2500); }
+    if (t.hp <= 0 && t.fortitude && type !== "radiant" && !crit) { const s = saveRoll(t, "con", 5 + dmg); log(`Undead Fortitude: ${s.text}`, "roll"); if (s.success) { t.hp = 1; log(`${t.name} refuses to fall!`, "bad"); } }
+    if (t.hp <= 0) { t.hp = 0; t.dead = true; log(`${t.name} is slain.`, "good"); t.fig.rotation.z = Math.PI / 2; t.fig.position.y += 0.1; setTimeout(() => { if (t.dead) t.gone = true; }, 2500); }
   }
   refresh();
 }
-function die(p) { p.dead = true; p.hp = 0; log(`${p.name} has died.`, "bad"); if (p.conditions.concentrating) endConcentration(p); setTimeout(() => (p.gone = true), 1500); if (party[S.lead] === p) { const i = party.findIndex((x) => !x.dead); if (i >= 0) S.lead = i; } }
+function die(p) { p.dead = true; p.hp = 0; log(`${p.name} has died.`, "bad"); if (p.conditions.concentrating) endConcentration(p); setTimeout(() => { if (p.dead) p.gone = true; }, 1500); if (party[S.lead] === p) { const i = party.findIndex((x) => !x.dead); if (i >= 0) S.lead = i; } }
 function endConcentration(c, quiet) { delete c.conditions.concentrating; for (const p of party) if (p.blessedBy === c.id) { delete p.conditions.bless; p.blessedBy = null; } log(quiet ? `${c.name} lets the old Bless go.` : `${c.name} loses concentration. Bless ends.`, quiet ? "sys" : "bad"); }
 async function deathSave(p) {
   if (p.stable) { log(`${p.name} is unconscious but stable.`, "sys"); return; }
@@ -737,7 +749,7 @@ function actionsFor(c) {
   const sleeper = party.find((p) => p !== c && !p.dead && p.conditions.asleep && cheb(p, c) <= 1);
   if (sleeper) L.push({ key: "wake", label: `Shake ${sleeper.name} awake`, need: "act", run: () => { cb.act--; delete sleeper.conditions.asleep; log(`${c.name} shakes ${sleeper.name} awake.`, "good"); } });
   const down = party.find((p) => p !== c && !p.dead && p.hp <= 0 && !p.stable && cheb(p, c) <= 1);
-  if (down) L.push({ key: "stab", label: `Stabilize ${down.name} (Medicine DC 10)`, need: "act", run: () => { cb.act--; const r = R.check(c, "medicine", 10); log(r.text, "roll"); if (r.success) { down.stable = true; log(`${down.name} is stable.`, "good"); } } });
+  if (down) L.push({ key: "stab", label: `Stabilize ${down.name} (Medicine DC 10)`, need: "act", run: () => { cb.act--; const r = check(c, "medicine", 10); log(r.text, "roll"); if (r.success) { down.stable = true; log(`${down.name} is stable.`, "good"); } } });
   return L;
 }
 function renderActions() {
@@ -746,9 +758,11 @@ function renderActions() {
     const c = CB.order[CB.i]; if (!c || !isPC(c) || c.hp <= 0) return;
     const head = document.createElement("div"); head.className = "panel px"; head.style.cssText = "padding:6px 10px;width:100%;text-align:center";
     head.textContent = `${c.name}'s turn · Move ${c.cb.move * 5} ft · Action ${c.cb.act ? "✓" : "–"} · Bonus ${c.cb.bonus ? "✓" : "–"} · Reaction ${c.cb.reaction ? "✓" : "–"}${ui.mode !== "move" ? ` · Choose a target for ${ui.label}` : ""}`;
-    bar.appendChild(head);
+    head.title = TIPS.economy; bar.appendChild(head);
+    teach("turn");
     for (const a of actionsFor(c)) {
-      const b = document.createElement("button"); b.className = "btn" + (ui.key === a.key ? " on" : ""); b.textContent = a.label; if (a.title) b.title = a.title;
+      const b = document.createElement("button"); b.className = "btn" + (ui.key === a.key ? " on" : ""); b.textContent = a.label;
+      b.title = (a.mode === "weapon" ? TIPS.weapon : a.mode === "spell" ? `${a.title ?? ""} (${a.need === "bonus" ? "Bonus Action" : "Action"})` : TIPS[a.key]) ?? a.title ?? "";
       const have = a.need === null || (a.need === "act" ? c.cb.act > 0 : c.cb.bonus > 0);
       b.disabled = !have || a.ok === false;
       b.onclick = async () => {
@@ -759,14 +773,14 @@ function renderActions() {
       };
       bar.appendChild(b);
     }
-    const e = document.createElement("button"); e.className = "btn on"; e.textContent = "End turn (Space)"; e.onclick = endTurn; bar.appendChild(e);
+    const e = document.createElement("button"); e.className = "btn on"; e.textContent = "End turn (Space)"; e.title = TIPS.end; e.onclick = endTurn; bar.appendChild(e);
     return;
   }
   if (S.mode === "explore") {
-    const sn = document.createElement("button"); sn.className = "btn" + (S.sneaking ? " on" : ""); sn.id = "bSneak"; sn.textContent = S.sneaking ? "Sneaking (Z)" : "Sneak (Z)"; sn.onclick = toggleSneak;
-    const se = document.createElement("button"); se.className = "btn"; se.textContent = "Search (F)"; se.onclick = search;
-    const re = document.createElement("button"); re.className = "btn"; re.textContent = "Rest (R)"; re.onclick = restMenu;
-    const it = document.createElement("button"); it.className = "btn"; it.textContent = "Use (E)"; it.onclick = interact;
+    const sn = document.createElement("button"); sn.className = "btn" + (S.sneaking ? " on" : ""); sn.id = "bSneak"; sn.textContent = S.sneaking ? "Sneaking (Z)" : "Sneak (Z)"; sn.onclick = toggleSneak; sn.title = TIPS.sneakBtn;
+    const se = document.createElement("button"); se.className = "btn"; se.textContent = "Search (F)"; se.title = TIPS.searchBtn; se.onclick = search;
+    const re = document.createElement("button"); re.className = "btn"; re.textContent = "Rest (R)"; re.title = TIPS.restBtn; re.onclick = restMenu;
+    const it = document.createElement("button"); it.className = "btn"; it.textContent = "Use (E)"; it.title = TIPS.use; it.onclick = interact;
     bar.append(it, se, sn, re);
   }
 }
@@ -774,7 +788,7 @@ function afterAction(c) { if (checkEnd()) return; if (c.cb.act <= 0 && c.cb.bonu
 function endTurn() { if (!CB) return; const c = CB.order[CB.i]; if (!isPC(c)) return; ui = { mode: "move" }; clearOverlay(); nextTurn(); }
 
 async function hide(c, cost) {
-  const r = R.check(c, "stealth", null); log(r.text, "roll");
+  const r = check(c, "stealth", null); log(r.text, "roll");
   const pp = Math.max(...CB.order.filter((o) => !isPC(o) && conscious(o)).map((o) => 10 + R.mod(o.ab.wis)));
   if (r.total > pp) { c.conditions.hidden = true; log(`${c.name} is hidden (beat passive Perception ${pp}). Next attack has advantage.`, "good"); } else log(`${c.name} fails to hide (passive Perception ${pp}).`, "bad");
   c.cb[cost === "bonus" ? "bonus" : "act"] = 0;
@@ -782,7 +796,7 @@ async function hide(c, cost) {
 function turnUndead(c) {
   c.uses.channel = 0; c.cb.act--; const dc = R.spellDC(c);
   log(`${c.name} presents her holy symbol: Turn Undead (Wisdom save DC ${dc}).`, "sys");
-  for (const f of CB.order) if (!isPC(f) && f.undead && conscious(f) && cheb(f, c) <= 6) { const s = R.save(f, "wis", dc); log(s.text, "roll"); if (!s.success) { f.conditions.turned = 10; log(`${f.name} is turned and flees!`, "good"); } }
+  for (const f of CB.order) if (!isPC(f) && f.undead && conscious(f) && cheb(f, c) <= 6) { const s = saveRoll(f, "wis", dc); log(s.text, "roll"); if (!s.success) { f.conditions.turned = 10; log(`${f.name} is turned and flees!`, "good"); } }
 }
 function preserveLife(c) {
   c.uses.channel = 0; c.cb.act--; let pool = 5 * c.level;
@@ -856,13 +870,13 @@ async function castSpell(c, key, target, tile) {
   if (target && sp.kind !== "heal" && !losClear(c, target)) { log("No clear line of sight.", "bad"); return; }
   if (sp.kind === "heal" && (!target || !isPC(target) || target.dead)) { log("Choose a living ally.", "bad"); return; }
   if (["attack", "save", "missiles", "sleep", "rays", "spiritual", "cone"].includes(sp.kind) && target && isPC(target) && sp.kind !== "cone") { log("Choose a foe.", "bad"); return; }
-  if (lvl) c.slots[lvl]--;
+  if (lvl) { c.slots[lvl]--; teach("spells"); }
   if (sp.bonus) { c.cb.bonus = 0; c.cb.bonusSpell = true; } else { c.cb.act--; if (lvl) c.cb.levelSpell = true; }
   log(`${c.name} casts ${sp.name}${lvl ? ` (level ${lvl} slot)` : ""}.`, "sys");
   lunge(c); spellFx(c, target);
   switch (sp.kind) {
     case "attack": await attack(c, target, { name: sp.name, dmg: sp.dmg(c), type: sp.type }, { spell: true, mark: sp.mark }); break;
-    case "save": { const s = R.save(target, sp.save, dc); log(s.text, "roll"); if (!s.success) { const d = R.roll(sp.dmg(c)); log(`Damage: ${d.text} ${sp.type}.`, "hit"); hurt(target, d.total, sp.type, c); } else log("No effect.", "sys"); break; }
+    case "save": { const s = saveRoll(target, sp.save, dc); log(s.text, "roll"); if (!s.success) { const d = R.roll(sp.dmg(c)); log(`Damage: ${d.text} ${sp.type}.`, "hit"); hurt(target, d.total, sp.type, c); } else log("No effect.", "sys"); break; }
     case "missiles": { let tot = 0; const parts = []; for (let i = 0; i < 3; i++) { const d = R.roll("1d4+1"); tot += d.total; parts.push(d.total); } log(`Three darts strike ${target.name}: ${parts.join(" + ")} = ${tot} force.`, "hit"); hurt(target, tot, "force", c); break; }
     case "rays": for (let i = 0; i < 3 && conscious(target); i++) await attack(c, target, { name: `Scorching Ray ${i + 1}`, dmg: "2d6", type: "fire" }, { spell: true }); break;
     case "sleep": {
@@ -876,14 +890,14 @@ async function castSpell(c, key, target, tile) {
       // Sculpt Spells (Evocation): allies in the cone are spared.
       const hit = CB.order.filter((f) => f !== c && !f.dead && f.hp > 0 && !isPC(f) && cheb(f, c) <= 3 && new THREE.Vector2(f.x - c.x, f.z - c.z).normalize().dot(dir) > 0.6);
       const d = R.roll(sp.dmg(c)); log(`Fire roars out: ${d.text}.`, "hit");
-      for (const f of hit) { const s = R.save(f, "dex", dc); log(s.text, "roll"); hurt(f, s.success ? Math.floor(d.total / 2) : d.total, "fire", c); }
+      for (const f of hit) { const s = saveRoll(f, "dex", dc); log(s.text, "roll"); hurt(f, s.success ? Math.floor(d.total / 2) : d.total, "fire", c); }
       break;
     }
     case "bless": {
       endConcentration2(c);
       const list = party.filter((p) => !p.dead && p.hp > 0 && cheb(p, c) <= 6).slice(0, 3);
       for (const p of list) { p.conditions.bless = 10; p.blessedBy = c.id; }
-      c.conditions.concentrating = true; log(`Blessed: ${list.map((p) => p.name).join(", ")} (+1d4 to attacks and saves, concentration).`, "good"); break;
+      c.conditions.concentrating = true; teach("concentration"); log(`Blessed: ${list.map((p) => p.name).join(", ")} (+1d4 to attacks and saves, concentration).`, "good"); break;
     }
     case "heal": { if (sp.range === 1 && cheb(c, target) > 1) { log("Cure Wounds needs a touch.", "bad"); c.slots[lvl]++; c.cb.act++; return; } const r = R.roll(sp.heal(c, lvl)); log(`${sp.name}: ${r.text}.`, "roll"); heal(target, r.total, sp.name); break; }
     case "spiritual": { c.spirit = { rounds: 10 }; spiritMesh.visible = true; spiritMesh.position.copy(target.fig.position).add(new THREE.Vector3(0.4, 0.9, 0)); await attack(c, target, { name: "Spiritual Weapon", dmg: `1d8+${R.mod(c.ab.wis)}`, type: "force" }, { spell: true }); break; }
@@ -980,7 +994,7 @@ const keys = new Set();
 addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") { if (e.key === "Escape") closeDlg(); return; }
   const k = e.key.toLowerCase();
-  if (k === "escape") { closeDlg(); ["sheetM", "journalM"].forEach((id) => $(id).classList.remove("open")); return; }
+  if (k === "escape") { closeDlg(); ["sheetM", "journalM", "helpM"].forEach((id) => $(id).classList.remove("open")); return; }
   if ($("title").classList.contains("open")) return;
   keys.add(k);
   if (k === "e") interact();
@@ -990,14 +1004,14 @@ addEventListener("keydown", (e) => {
   if (k === "c") openSheet();
   if (k === "j") openJournal();
   if (k === "p") togglePixel();
-  if (k === "h" || k === "?") $("title").classList.add("open");
+  if (k === "h" || k === "?") openHelp();
   if (k === " " && S.mode === "combat") { e.preventDefault(); endTurn(); }
   if (["1", "2", "3", "4"].includes(k) && S.mode === "explore") { const i = +k - 1; if (party[i] && !party[i].dead) { S.lead = i; trail = []; refresh(); } }
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 addEventListener("blur", () => keys.clear());
-function toggleSneak() { if (S.mode !== "explore") return; S.sneaking = !S.sneaking; log(S.sneaking ? "The party moves quietly (slower; Stealth checks when foes are near)." : "You stop sneaking.", "sys"); renderActions(); }
+function toggleSneak() { if (S.mode !== "explore") return; S.sneaking = !S.sneaking; if (S.sneaking) teach("sneak"); log(S.sneaking ? "The party moves quietly (slower; Stealth checks when foes are near)." : "You stop sneaking.", "sys"); renderActions(); }
 function togglePixel() { pixel = !pixel; canvas.classList.toggle("pixel", pixel); $("bPixel").classList.toggle("on", pixel); resize(); }
 
 let drag = null;
@@ -1064,7 +1078,7 @@ function hover() {
   if (ent) {
     if (ent.kind === "pc") html = `<b>${esc(ent.name)}</b><br>${esc(ent.race)} ${esc(ent.cls)} 3 · HP ${ent.hp}/${ent.maxHp} · AC ${acOf(ent)}`;
     else if (ent.kind === "npc") html = `<b>${esc(ent.name)}</b><br>${esc(ent.role)} · click or E to talk`;
-    else if (ent.kind === "monster" && !ent.dead) { const f = ent.hp / ent.maxHp; html = `<b>${esc(ent.name)}</b><br>${f >= 1 ? "Unhurt" : f > 0.5 ? "Wounded" : f > 0.25 ? "Bloodied" : "Badly hurt"}${ent.conditions.asleep ? " · asleep" : ""}${ent.conditions.prone ? " · prone" : ""}${ent.conditions.turned ? " · turned" : ""}${ent.undead ? " · undead" : ""}`; }
+    else if (ent.kind === "monster" && !ent.dead) { const f = ent.hp / ent.maxHp; html = `<b>${esc(ent.name)}</b><br>${f >= 1 ? "Unhurt" : f > 0.5 ? "Wounded" : f > 0.25 ? "Bloodied" : "Badly hurt"}${S.mode === "combat" ? " · on your turn, pick an attack, then click it" : " · hostile"}${ent.conditions.asleep ? " · asleep" : ""}${ent.conditions.prone ? " · prone" : ""}${ent.conditions.turned ? " · turned" : ""}${ent.undead ? " · undead" : ""}`; }
   } else if (tile) {
     const it = W.interact.find((i) => i.area === S.area && i.x === tile.x && i.z === tile.z && (!i.hidden || i.found));
     if (it) html = `<b>${esc(it.name)}</b>${it.kind === "lockdoor" && !it.open ? "<br>Locked" : it.kind === "chest" && !it.used ? "<br>Locked chest" : it.kind === "trap" ? "<br>A trap. E to disarm" : ""}`;
@@ -1089,7 +1103,23 @@ function refresh() {
   const h = hour(), mm = Math.floor(S.min % 60), day = Math.floor(S.min / 1440) + 1;
   const part = h < 5 ? "Night" : h < 7 ? "Dawn" : h < 12 ? "Morning" : h < 17 ? "Afternoon" : h < 20 ? "Evening" : "Night";
   $("clock").innerHTML = `Day ${day}, ${String(Math.floor(h)).padStart(2, "0")}:${String(mm).padStart(2, "0")}<small>${part} · ${esc(areaName())} · ${S.gold.toFixed(S.gold % 1 ? 1 : 0)} gp</small>`;
+  $("goal").innerHTML = S.mode === "title" ? "" : `<b>Next:</b> ${esc(nextGoal())}`;
   if (S.mode !== "combat") renderActions();
+}
+// What a newcomer should do next, from the quest state.
+function nextGoal() {
+  const f = S.flags, q = S.quests;
+  if (S.mode === "combat") return CB && isPC(CB.order[CB.i]) ? "Your turn: click a blue square to move, pick an attack or spell below, then click a foe. Space ends your turn." : "Wait for your turn. Watch the log to see every roll.";
+  if (alive().some((p) => p.hp > 0 && p.hp < p.maxHp / 2)) { const hurtNote = " Someone is badly hurt: rest (R) before the next fight."; return base() + hurtNote; }
+  return base();
+  function base() {
+    if (f.pell_home) return "You saved Pell! Explore, or take your hero on into Everdice (button, top right).";
+    if (f.boss_dead) return "Pell is tied up at the back of the hall. Walk up to him and press E to untie him.";
+    if (f.camp_cleared && !f.camp_paid) return "The camp is cleared. Go back to Captain Mara at the well in Millbrook for your reward.";
+    if (q.pell) return "Find Pell: follow the east road to the Barrow Mouth and go inside. Sneak (Z) near foes to strike first.";
+    if (q.camp && !f.camp_cleared) return "Clear the goblin camp east along the road. Sneak (Z) as you get close to strike first. Mother Agna at the Gilded Flagon may know more.";
+    return "Walk to Captain Mara by the well (click her or press E) and ask about her JOB. Then visit Mother Agna in the Gilded Flagon, just north.";
+  }
 }
 const areaName = () => S.area === "tavern" ? "The Gilded Flagon" : S.area === "barrow" ? "The Barrow" : Math.hypot(leader().x - 60, leader().z - 82) < 18 ? "Millbrook" : leader().x > 100 ? "The Barrow road" : "The wilds";
 
@@ -1142,12 +1172,18 @@ function openSheet(i = S.lead) {
   $("sheetM").classList.add("open");
 }
 const featureText = (p) => ({ Fighter: `Fighting Style (Defense), Second Wind (${p.uses.secondWind ? "ready" : "used"}), Action Surge (${p.uses.actionSurge ? "ready" : "used"}), Improved Critical (19–20).`, Wizard: "Arcane Recovery, Evocation: Sculpt Spells. Darkvision.", Rogue: "Expertise (Stealth, Thieves' Tools), Sneak Attack 2d6, Cunning Action, Fast Hands, Lucky (reroll natural 1s), Naturally Stealthy.", Cleric: `Disciple of Life (+2 + spell level to healing), Channel Divinity: Turn Undead or Preserve Life (${p.uses.channel ? "ready" : "used"}), Dwarven Toughness, Darkvision.` })[p.cls];
+function openHelp() {
+  $("helpC").innerHTML = helpHtml(); $("helpM").classList.add("open");
+  $("teachOn").onchange = (e) => setTeaching(e.target.checked);
+  $("teachReset").onclick = () => { resetTeaching(); setTeaching(true); $("teachOn").checked = true; log("Rule explanations will show again as they come up.", "sys"); };
+  $("helpClose").onclick = () => $("helpM").classList.remove("open");
+}
 function openJournal() {
   const q = Object.values(S.quests);
   $("journalC").innerHTML = `<h2>Quests</h2>${q.length ? q.map((x) => `<p><b class="px">${x.done ? "✓ " : ""}${esc(x.title)}</b><br>${esc(x.text)}</p>`).join("") : "<p>No quests yet. Talk to people in Millbrook: try the captain by the well, or the barkeep at the Gilded Flagon.</p>"}<button class="btn" id="jx">Close</button>`;
   $("jx").onclick = () => $("journalM").classList.remove("open"); $("journalM").classList.add("open");
 }
-$("bSheet").onclick = () => openSheet(); $("bJournal").onclick = openJournal; $("bPixel").onclick = togglePixel; $("bHelp").onclick = () => $("title").classList.add("open");
+$("bSheet").onclick = () => openSheet(); $("bJournal").onclick = openJournal; $("bPixel").onclick = togglePixel; $("bHelp").onclick = openHelp;
 for (const id of ["sheetM", "journalM", "dlg"]) $(id).addEventListener("click", (e) => { if (e.target.id === id) id === "dlg" ? closeDlg() : $(id).classList.remove("open"); });
 
 // ── Save and load (this browser only) ───────────────────────────────────────
@@ -1155,7 +1191,7 @@ const SAVE = "everdice3d.save.v1";
 function save() {
   if (S.mode !== "explore") return;
   try {
-    localStorage.setItem(SAVE, JSON.stringify({ S, party: party.map(({ fig, anim, path, from, cb, spirit, gone, ...p }) => p), foes: foes.map((f) => ({ id: f.id, dead: f.dead, hp: f.hp, counted: f.counted })),
+    localStorage.setItem(SAVE, JSON.stringify({ S, party: party.map(({ fig, anim, path, from, cb, spirit, gone, lying, ...p }) => p), foes: foes.map((f) => ({ id: f.id, dead: f.dead, hp: f.hp, counted: f.counted })),
       world: W.interact.map((i) => ({ found: i.found, used: i.used, open: i.open, disarmed: i.disarmed })), npcs: npcs.map((n) => ({ key: n.key, area: n.area, x: n.x, z: n.z })) }));
   } catch { /* storage may be unavailable */ }
 }
@@ -1163,8 +1199,9 @@ function load() {
   try {
     const d = JSON.parse(localStorage.getItem(SAVE) || "null"); if (!d) return false;
     Object.assign(S, d.S); S.mode = "explore";
+    if (CB) { CB = null; clearOverlay(); $("turnbar").style.display = "none"; }
     d.party.forEach((p, i) => { const { area, x, z, ...rest } = p; Object.assign(party[i], rest); place(party[i], area, x, z); party[i].gone = !!party[i].dead; if (party[i].hp <= 0 && !party[i].dead) party[i].hp = 1; });
-    d.foes.forEach((f) => { const m = foes.find((x) => x.id === f.id); if (m) { Object.assign(m, f); m.gone = !!m.dead; } });
+    d.foes.forEach((f) => { const m = foes.find((x) => x.id === f.id); if (m) { Object.assign(m, f); m.gone = !!m.dead; m.conditions = {}; if (!m.dead && m.home) place(m, m.area, m.home.x, m.home.z); } });
     d.world.forEach((w, i) => { const it = W.interact[i]; if (!it) return; Object.assign(it, w);
       if (it.found && it.hidden) { it.found = false; reveal(it, ""); it.found = true; }
       if (it.kind === "secret" && it.used) { A[it.area].setBlock(it.x, it.z, 0); it.mesh.position.y = -1.05; }
@@ -1234,14 +1271,23 @@ function openHandoff(finished) {
 $("bEverdice").onclick = () => openHandoff(!!S.flags.pell_home);
 $("handoffM").addEventListener("click", (e) => { if (e.target.id === "handoffM") $("handoffM").classList.remove("open"); });
 try { if (localStorage.getItem(SAVE)) $("bLoad").style.display = "inline-block"; } catch { /* no storage */ }
-$("bStart").onclick = () => { $("title").classList.remove("open"); if (S.mode === "title") { chooseHero(); S.mode = "explore"; log("Millbrook, on the east road. Morning. Captain Mara stands by the well; the Gilded Flagon is just north.", "say"); log("Tip: click a word in gold when someone talks, or type your own. WASD to walk, drag to look.", "sys"); } refresh(); updatePrompt(); };
+$("bStart").onclick = () => { $("title").classList.remove("open"); if (S.mode === "title") { chooseHero(); S.mode = "explore"; log("Millbrook, on the east road. Morning. Captain Mara stands by the well; the Gilded Flagon is just north.", "say"); log("Tip: click a word in gold when someone talks, or type your own. WASD to walk, drag to look.", "sys"); teach("welcome"); } refresh(); updatePrompt(); };
 $("bLoad").onclick = () => { if (load()) { $("title").classList.remove("open"); log("Welcome back.", "sys"); refresh(); updatePrompt(); } };
 
 // ── Main loop ───────────────────────────────────────────────────────────────
 const clock = new THREE.Clock(); let hoverT = 0, t = 0;
+// Lying down is derived from state every frame, so every way back to 1+ HP (heal,
+// potion, rest, hit dice, loading a save) stands the figure up again.
+function syncPose(e) {
+  const lying = !!e.dead || (isPC(e) && e.hp <= 0);
+  if (lying === !!e.lying) return;
+  e.lying = lying;
+  e.fig.rotation.z = lying ? Math.PI / 2 : 0;
+  if (!e.anim && A[e.area]) e.fig.position.y = A[e.area].hAt(e.x, e.z) + (lying ? 0.15 : 0);
+}
 function frame() {
   const dt = Math.min(0.05, clock.getDelta()); t += dt;
-  for (const e of [...party, ...foes, ...npcs]) { tickAnim(e, dt); animateFigure(e.fig, t, !!e.anim); e.fig.visible = e.area === S.area && !e.gone && !(e.nocturnal && !night()); }
+  for (const e of [...party, ...foes, ...npcs]) { tickAnim(e, dt); syncPose(e); animateFigure(e.fig, t, !!e.anim && !e.lying); e.fig.visible = e.area === S.area && !e.gone && !(e.nocturnal && !night()); }
   if (S.mode === "explore" && !walking && !$("title").classList.contains("open")) {
     let fx = 0, fz = 0;
     if (keys.has("w") || keys.has("arrowup")) fz -= 1; if (keys.has("s") || keys.has("arrowdown")) fz += 1;
