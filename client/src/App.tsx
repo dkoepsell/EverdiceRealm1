@@ -42,6 +42,8 @@ const LearnPage = lazy(() => import("@/pages/learn"));
 const DnDGuidePage = lazy(() => import("@/pages/dnd-guide"));
 const RulesIndexPage = lazy(() => import("@/pages/rules").then((m) => ({ default: m.RulesIndexPage })));
 const RulePage = lazy(() => import("@/pages/rules").then((m) => ({ default: m.RulePage })));
+const SharedHeroPage = lazy(() => import("@/pages/share").then((m) => ({ default: m.SharedHeroPage })));
+const SharedTalePage = lazy(() => import("@/pages/share").then((m) => ({ default: m.SharedTalePage })));
 const DmPathPage = lazy(() => import("@/pages/dm-path"));
 const WorldMapPage = lazy(() => import("@/pages/world-map"));
 const CAMLPage = lazy(() => import("@/pages/CAMLPage"));
@@ -131,6 +133,8 @@ function Router() {
             <Route path="/dnd-guide" component={DnDGuidePage} />
             <Route path="/rules" component={RulesIndexPage} />
             <Route path="/rules/:slug" component={RulePage} />
+            <Route path="/hero/:token" component={SharedHeroPage} />
+            <Route path="/tale/:token" component={SharedTalePage} />
             <ProtectedRoute path="/dm-path" component={DmPathPage} />
             <Route path="/world-map" component={WorldMapPage} />
             {/* One Community destination. /bulletin and /groups are kept as
