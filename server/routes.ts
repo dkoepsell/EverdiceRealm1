@@ -5804,7 +5804,13 @@ The opening should:
 - Introduce 1-2 key NPCs whose attitudes will matter
 - Hint at the pressure/stakes without overwhelming
 - Present choices that suggest multiple viable approaches exist
-
+${(campaign as any).isTutorial ? `
+FIRST-TIME PLAYER (this is their very first scene of D&D, ever). Most first-timers leave without choosing anything, so:
+- Keep the narrative under 90 words, in plain language. End it with one clear, concrete question about what the hero does next.
+- Make choices[0] an easy, safe, obvious first step that needs NO dice roll (requiresDiceRoll: false), such as talking to the friendly person in front of them. Its description must say it is a good first move.
+- At most two choices may need a roll. Use DC 10-12 at most. Each rolled choice's description must say in plain words what the roll means, e.g. "Roll a d20 and add your Insight bonus; 12 or more and you read her true intent."
+- No jargon without a one-line explanation, and no more than one named NPC.
+` : ""}
 Include:
 1. A descriptive narrative of the initial setting and situation (2-3 paragraphs, keep it concise)
 2. A title for this opening scene  
