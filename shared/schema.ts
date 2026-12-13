@@ -3054,3 +3054,20 @@ export const insertPlayerBankSchema = createInsertSchema(playerBank).omit({
 
 export type InsertPlayerBank = z.infer<typeof insertPlayerBankSchema>;
 export type PlayerBank = typeof playerBank.$inferSelect;
+
+// Opt-in public links to a hero or a finished adventure (shared/share.ts).
+// No row means not shared. Turning sharing off deletes the row, so the old
+// link stops working. Added by scripts/migrations/009-share-links.sql.
+export const shareLinks = pgTable("share_links", {
+  id: serial("id").primaryKey(),
+  token: text("token").notNull(),
+  kind: text("kind").notNull(), // "character" | "adventure"
+  targetId: integer("target_id").notNull(),
+  userId: integer("user_id").notNull(),
+  createdAt: text("created_at").notNull().$defaultFn(() => new Date().toISOString()),
+}, (t) => [
+  uniqueIndex("uq_share_links_token").on(t.token),
+  uniqueIndex("uq_share_links_target").on(t.kind, t.targetId),
+]);
+
+export type ShareLink = typeof shareLinks.$inferSelect;

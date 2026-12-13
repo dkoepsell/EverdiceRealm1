@@ -10,8 +10,12 @@
  * page is for, led by learning to play D&D 5e.
  */
 import { RULE_EXPLAINERS, type RuleExplainer } from "./rules/ruleExplainers";
+import { RULE_CATEGORIES, RULE_PAGES } from "./rules/rulePages";
 
 export const SITE_NAME = "Realm of Everdice";
+
+/** Opens the free 2-minute demo on the landing page (client/src/pages/landing.tsx). */
+export const DEMO_PATH = "/?demo=1";
 
 export interface PageMeta {
   title: string;
@@ -120,6 +124,17 @@ export function allRules(): RuleExplainer[] {
   return Object.values(RULE_EXPLAINERS);
 }
 
+/** Rules grouped as the rules index shows them; a rule with no page entry goes last, under "More rules". */
+export function rulesByCategory(): { category: { id: string; title: string; blurb: string }; rules: RuleExplainer[] }[] {
+  const groups: { category: { id: string; title: string; blurb: string }; rules: RuleExplainer[] }[] = RULE_CATEGORIES.map((category) => ({
+    category,
+    rules: allRules().filter((r) => RULE_PAGES[r.id]?.category === category.id),
+  }));
+  const loose = allRules().filter((r) => !RULE_PAGES[r.id]);
+  if (loose.length) groups.push({ category: { id: "more", title: "More rules", blurb: "" }, rules: loose });
+  return groups.filter((g) => g.rules.length > 0);
+}
+
 function trimDescription(text: string, max = 160): string {
   if (text.length <= max) return text;
   const cut = text.slice(0, max - 1);
@@ -129,7 +144,7 @@ function trimDescription(text: string, max = 160): string {
 export function ruleMeta(rule: RuleExplainer): PageMeta {
   return {
     title: `${rule.name}: D&D 5e Rules Explained | Realm of Everdice`,
-    description: trimDescription(rule.body),
+    description: RULE_PAGES[rule.id]?.description ?? trimDescription(rule.body),
     indexable: true,
   };
 }
@@ -143,6 +158,10 @@ export function metaForPath(rawPath: string): PageMeta {
     const rule = ruleBySlug(m[1]);
     if (rule) return ruleMeta(rule);
   }
+  // Shared heroes and tales (shared/share.ts): the server fills in the real title
+  // and preview before sending the page; these are what the browser tab shows.
+  if (/^\/hero\/[A-Za-z0-9_-]+$/.test(path)) return { title: `A hero of the Realm | ${SITE_NAME}`, description: DEFAULT_META.description, indexable: false };
+  if (/^\/tale\/[A-Za-z0-9_-]+$/.test(path)) return { title: `A tale from the Realm | ${SITE_NAME}`, description: DEFAULT_META.description, indexable: false };
   return { ...DEFAULT_META, indexable: false };
 }
 

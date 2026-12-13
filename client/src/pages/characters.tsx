@@ -35,6 +35,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SidebarTabs, SidebarTabsList, SidebarTabsTrigger } from "@/components/ui/sidebar-tabs";
 import { Separator } from "@/components/ui/separator";
 import CharacterSheet from "@/components/character/CharacterSheet";
+import { ShareToggle } from "@/components/share/ShareToggle";
 import { WhereaboutsBadge, WhereaboutsActions } from "@/components/character/CharacterWhereabouts";
 import { AlertCircle, Plus, User, Users, Dice6, Swords, Sparkles, Sword, Wand2, Shield, Heart, Flame, Moon, Loader2, ChevronDown, ChevronUp, Zap, Package, Scroll, Edit, Trash2, HelpCircle, BookOpen, Target, Brain, Eye, FileDown } from "lucide-react";
 import { exportCharacterPDF } from "@/lib/pdf-export";
@@ -1206,6 +1207,9 @@ export default function Characters() {
                   )}
                   
                   <CharacterSheet character={selectedCharacter} initialTab={selectedCharacterInitialTab} />
+                  <div className="mt-4 flex justify-center">
+                    <ShareToggle key={selectedCharacter.id} kind="character" id={selectedCharacter.id} />
+                  </div>
                   <div className="mt-4 text-center">
                     <Button variant="outline" onClick={() => setSelectedCharacter(null)}>
                       Close Character Panel

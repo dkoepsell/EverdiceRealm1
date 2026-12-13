@@ -2,6 +2,7 @@ import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
 import { renderIndexHtml } from "./seo";
+import { shareOverride } from "./play/share/meta";
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -42,8 +43,10 @@ export function serveStatic(app: Express) {
   });
   app.use((req, res, next) => (req.path === "/" ? next() : staticFiles(req, res, next)));
 
-  app.use("*", (req, res) => {
+  app.use("*", async (req, res) => {
     res.setHeader("Cache-Control", "no-cache");
-    res.type("html").send(renderIndexHtml(indexTemplate, req.originalUrl));
+    // Shared heroes and tales get their own preview tags (server/play/share/meta.ts).
+    const override = await shareOverride(req.originalUrl);
+    res.type("html").send(renderIndexHtml(indexTemplate, req.originalUrl, override));
   });
 }

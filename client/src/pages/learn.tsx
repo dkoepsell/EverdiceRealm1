@@ -18,6 +18,7 @@ import { BadgeShowcase } from "@/components/BadgeDisplay";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { Link } from "wouter";
+import { RuleLinks } from "@/pages/rules";
 import { 
   BookOpen, 
   Users, 
@@ -1504,6 +1505,15 @@ export default function LearnPage() {
           </TabsContent>
 
           <TabsContent value="rules">
+            <Card className="mb-6" data-testid="learn-rule-pages">
+              <CardHeader>
+                <CardTitle className="text-lg">Every rule on its own page</CardTitle>
+                <p className="text-sm text-muted-foreground">A plain explanation, an example at the table, and a live roller to try it.</p>
+              </CardHeader>
+              <CardContent>
+                <RuleLinks />
+              </CardContent>
+            </Card>
             <RulesReference />
           </TabsContent>
 

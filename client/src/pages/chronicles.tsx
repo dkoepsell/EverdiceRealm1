@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, BookOpen, Crown, Loader2, ScrollText, Sparkles, Swords } from "lucide-react";
 import { foldChronicle } from "@shared/chronicle";
+import { ShareToggle } from "@/components/share/ShareToggle";
 
 interface FinishedAdventure {
   id: number;
@@ -145,31 +146,28 @@ function AdventureList() {
   );
 }
 
-function AdventureReader({ id }: { id: number }) {
-  const { data: story, isLoading, error } = useQuery<AdventureStory>({
-    queryKey: [`/api/campaigns/${id}/story`],
-    staleTime: 60 * 1000,
-  });
+/** The story itself: also used by the public page for a shared tale (client/src/pages/share.tsx). */
+export interface TaleData {
+  title: string;
+  description: string | null;
+  coverImageUrl: string | null;
+  isCompleted?: boolean;
+  completedAt: string | null;
+  party: { name: string; race: string; class: string; level: number }[];
+  completion: AdventureStory["completion"];
+  chapters: { key: string; title: string; turns: Partial<StoryTurn>[] }[];
+  beginsPartway: boolean;
+}
 
-  if (isLoading) {
-    return <div className="flex justify-center py-24"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
-  }
-  if (error || !story) {
-    return (
-      <div className="container mx-auto max-w-2xl px-4 py-16 text-center">
-        <p className="font-medium">This story could not be opened.</p>
-        <Link href="/chronicles"><Button variant="outline" className="mt-6">Back to Chronicles</Button></Link>
-      </div>
-    );
-  }
+const asTurns = (turns: Partial<StoryTurn>[]): StoryTurn[] =>
+  turns.map((t) => ({ actorName: t.actorName ?? null, characterName: t.characterName ?? null, choice: t.choice ?? null, narrative: t.narrative ?? null, at: t.at ?? null }));
 
-  const numbered = story.chapters.filter((c) => c.turns.length > 0);
+export function TaleView({ story, top }: { story: TaleData; top?: ReactNode }) {
+  const numbered = story.chapters.filter((c) => c.turns.length > 0).map((c) => ({ ...c, turns: asTurns(c.turns) }));
 
   return (
     <article className="container mx-auto max-w-2xl px-4 py-8">
-      <Link href="/chronicles">
-        <Button variant="ghost" size="sm" className="mb-6 -ml-2 text-muted-foreground"><ArrowLeft className="mr-1.5 h-4 w-4" /> Chronicles</Button>
-      </Link>
+      {top}
 
       {story.coverImageUrl && (
         <img src={story.coverImageUrl} alt="" className="mb-6 h-48 w-full rounded-lg object-cover" />
@@ -271,6 +269,39 @@ function AdventureReader({ id }: { id: number }) {
         </footer>
       )}
     </article>
+  );
+}
+
+function AdventureReader({ id }: { id: number }) {
+  const { data: story, isLoading, error } = useQuery<AdventureStory>({
+    queryKey: [`/api/campaigns/${id}/story`],
+    staleTime: 60 * 1000,
+  });
+
+  if (isLoading) {
+    return <div className="flex justify-center py-24"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+  }
+  if (error || !story) {
+    return (
+      <div className="container mx-auto max-w-2xl px-4 py-16 text-center">
+        <p className="font-medium">This story could not be opened.</p>
+        <Link href="/chronicles"><Button variant="outline" className="mt-6">Back to Chronicles</Button></Link>
+      </div>
+    );
+  }
+
+  return (
+    <TaleView
+      story={story}
+      top={
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+          <Link href="/chronicles">
+            <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground"><ArrowLeft className="mr-1.5 h-4 w-4" /> Chronicles</Button>
+          </Link>
+          {story.isCompleted && <ShareToggle kind="adventure" id={story.id} />}
+        </div>
+      }
+    />
   );
 }
 

@@ -42,7 +42,13 @@ export default function LandingPage() {
   // in. The trailer (served statically at /intro.html) ends with "Enter the Realm".
   useEffect(() => {
     try {
-      if (!user && !localStorage.getItem('everdice_intro_seen')) {
+      // A visitor sent straight to the demo (/?demo=1, e.g. from a rules page) asked to
+      // play: don't make them sit through the trailer first.
+      // Mark the trailer seen too, so this effect re-running once the demo link is
+      // cleaned off the address can't bounce them out mid-demo.
+      const wantsDemo = new URLSearchParams(window.location.search).get('demo') === '1';
+      if (wantsDemo) localStorage.setItem('everdice_intro_seen', '1');
+      if (!user && !wantsDemo && !localStorage.getItem('everdice_intro_seen')) {
         localStorage.setItem('everdice_intro_seen', '1');
         window.location.href = '/intro.html';
       }
