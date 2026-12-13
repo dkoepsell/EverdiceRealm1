@@ -596,6 +596,9 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
   const [generatingMonsterImage, setGeneratingMonsterImage] = useState<string | null>(null);
   const [isDownloadingTrace, setIsDownloadingTrace] = useState(false);
   const [activeTab, setActiveTab] = useState("narrative");
+  const [soloNudgeDismissed, setSoloNudgeDismissed] = useState<boolean>(() => {
+    try { return localStorage.getItem(`soloNudgeDismissed:${campaign.id}`) === '1'; } catch { return false; }
+  });
   // Bumped by the "Add Discord" button so the Share tab jumps to its Discord sub-tab.
   const [discordFocusNonce, setDiscordFocusNonce] = useState(0);
 
@@ -5562,6 +5565,27 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                       </div>
                     )}
                     
+                    {/* Solo hero with no companion: the riskiest way to start. Low-level,
+                        out of combat, dismissible per campaign. */}
+                    {activeCharacter && ((activeCharacter as any).level ?? 1) <= 3 && !npcsLoading && !parsedStoryState?.inCombat
+                      && !campaignNpcs.some((n: any) => n?.isCompanion || n?.role === 'companion' || n?.npc?.isCompanion)
+                      && !soloNudgeDismissed && (
+                      <div className="ed-surface border-2 border-emerald-500/60 rounded-lg p-3 mb-3 flex items-center justify-between gap-3 flex-wrap" data-testid="companion-nudge">
+                        <span className="text-sm">
+                          <span className="font-semibold">You're adventuring alone.</span>{' '}
+                          A level {(activeCharacter as any).level ?? 1} hero can fall in two or three hits. A companion fights beside you and can help you up when you drop.
+                        </span>
+                        <div className="flex gap-2">
+                          <Button size="sm" onClick={() => { setActiveTab("party"); setStockCompanionsEnabled(true); setShowAddCompanionDialog(true); }}>
+                            Recruit a companion
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => { setSoloNudgeDismissed(true); try { localStorage.setItem(`soloNudgeDismissed:${campaign.id}`, '1'); } catch { /* private mode */ } }}>
+                            I'll go alone
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Group Vote Section - Multiplayer choice voting */}
                     {dmSessionState?.groupChoiceStatus === 'pending' && (dmSessionState?.activeGroupChoices?.length ?? 0) > 0 && (() => {
                       // Calculate time remaining
