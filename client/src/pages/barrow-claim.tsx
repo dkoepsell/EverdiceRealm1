@@ -84,7 +84,7 @@ export default function BarrowClaimPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/characters"] });
       queryClient.invalidateQueries({ queryKey: ["/api/user"] });
       queryClient.invalidateQueries({ queryKey: ["/api/user/expansions"] });
-      navigate("/dashboard");
+      navigate("/play"); // straight into the new campaign, not the Home screen
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

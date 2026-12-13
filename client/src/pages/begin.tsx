@@ -264,7 +264,10 @@ export default function BeginPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns"] });
       queryClient.invalidateQueries({ queryKey: ["/api/user"] });
       queryClient.invalidateQueries({ queryKey: ["/api/characters"] });
-      navigate("/dashboard");
+      // Straight into the adventure. Landing on the dashboard's Home screen made
+      // new players click "Continue" to find it, and many never did (2026-12 audit:
+      // most new campaigns never got a single player choice).
+      navigate("/play");
     },
     onError: (err: Error) => {
       toast({

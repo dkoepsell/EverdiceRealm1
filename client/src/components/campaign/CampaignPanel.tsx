@@ -1032,6 +1032,18 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
     return [];
   }, [(currentSession as any)?.choices]);
 
+  // A first-timer's very first scene, before they've chosen anything. The 2026-12
+  // audit found most new players read this scene and left without a single choice,
+  // so it gets a "What do you do?" prompt and a marked first move (the server makes
+  // choices[0] an easy no-roll step for tutorial campaigns).
+  const firstEverScene = !!(campaign as any)?.isTutorial
+    && ((currentSession as any)?.sessionNumber ?? 1) === 1
+    && (() => {
+      const made = (currentSession as any)?.playerChoicesMade;
+      const list = typeof made === 'string' ? (() => { try { return JSON.parse(made); } catch { return []; } })() : made;
+      return !Array.isArray(list) || list.length === 0;
+    })();
+
   // Dead-end detector. A scene that has narrative but no choices is unplayable — the
   // player can read it and do nothing at all. That state killed 46 of 73 sessions before
   // anyone noticed, because it looks fine in the database and produces no error. If it
@@ -4503,6 +4515,11 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                             })()}
                             {!suggestionSectionHidden && choiceGridVisible && (
                             <div className="grid grid-cols-1 gap-2">
+                              {firstEverScene && (
+                                <p className="text-sm ed-muted" data-testid="first-scene-hint">
+                                  <span className="ed-gold font-semibold">What do you do?</span> Pick one of these, or type your own idea below. There's no wrong answer: the story bends to what you try.
+                                </p>
+                              )}
                               {(scaffoldMaxSuggestions != null ? parsedChoices.slice(0, scaffoldMaxSuggestions) : parsedChoices).map((choice: any, index: number) => {
                                 const choiceText = choice.action || choice.text || '';
                                 // Diegetic display (spec §5.2): show the in-fiction noticing/impulse
@@ -4542,6 +4559,9 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                                   >
                                     <div className="flex w-full min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                                       <div className="flex flex-col gap-1 flex-1 min-w-0">
+                                        {firstEverScene && index === 0 && (
+                                          <span className="text-xs font-semibold ed-gold" data-testid="choice-good-first-move">★ Good first move</span>
+                                        )}
                                         <span className={`break-words whitespace-normal${choiceDisplay !== choiceText ? ' italic' : ''}`}>
                                           {choiceDisplay}
                                         </span>
