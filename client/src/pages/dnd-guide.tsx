@@ -45,7 +45,7 @@ export default function DnDGuide() {
                 <nav className="space-y-1">
                   <Button 
                     variant="ghost" 
-                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'getting-started' ? 'bg-primary/10 font-medium text-primary' : ''}`}
+                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'getting-started' ? 'bg-primary/10 font-medium text-primary dark:text-purple-300' : ''}`}
                     onClick={() => setActiveCategory('getting-started')}
                   >
                     <BookOpen className="mr-2 h-4 w-4" />
@@ -53,7 +53,7 @@ export default function DnDGuide() {
                   </Button>
                   <Button 
                     variant="ghost" 
-                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'character-creation' ? 'bg-primary/10 font-medium text-primary' : ''}`}
+                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'character-creation' ? 'bg-primary/10 font-medium text-primary dark:text-purple-300' : ''}`}
                     onClick={() => setActiveCategory('character-creation')}
                   >
                     <User className="mr-2 h-4 w-4" />
@@ -61,7 +61,7 @@ export default function DnDGuide() {
                   </Button>
                   <Button 
                     variant="ghost" 
-                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'rules' ? 'bg-primary/10 font-medium text-primary' : ''}`}
+                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'rules' ? 'bg-primary/10 font-medium text-primary dark:text-purple-300' : ''}`}
                     onClick={() => setActiveCategory('rules')}
                   >
                     <Scroll className="mr-2 h-4 w-4" />
@@ -69,7 +69,7 @@ export default function DnDGuide() {
                   </Button>
                   <Button 
                     variant="ghost" 
-                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'combat' ? 'bg-primary/10 font-medium text-primary' : ''}`}
+                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'combat' ? 'bg-primary/10 font-medium text-primary dark:text-purple-300' : ''}`}
                     onClick={() => setActiveCategory('combat')}
                   >
                     <Swords className="mr-2 h-4 w-4" />
@@ -77,7 +77,7 @@ export default function DnDGuide() {
                   </Button>
                   <Button 
                     variant="ghost" 
-                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'magic' ? 'bg-primary/10 font-medium text-primary' : ''}`}
+                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'magic' ? 'bg-primary/10 font-medium text-primary dark:text-purple-300' : ''}`}
                     onClick={() => setActiveCategory('magic')}
                   >
                     <Wand2 className="mr-2 h-4 w-4" />
@@ -85,7 +85,7 @@ export default function DnDGuide() {
                   </Button>
                   <Button 
                     variant="ghost" 
-                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'equipment' ? 'bg-primary/10 font-medium text-primary' : ''}`}
+                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'equipment' ? 'bg-primary/10 font-medium text-primary dark:text-purple-300' : ''}`}
                     onClick={() => setActiveCategory('equipment')}
                   >
                     <Shield className="mr-2 h-4 w-4" />
@@ -93,7 +93,7 @@ export default function DnDGuide() {
                   </Button>
                   <Button 
                     variant="ghost" 
-                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'adventuring' ? 'bg-primary/10 font-medium text-primary' : ''}`}
+                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'adventuring' ? 'bg-primary/10 font-medium text-primary dark:text-purple-300' : ''}`}
                     onClick={() => setActiveCategory('adventuring')}
                   >
                     <Map className="mr-2 h-4 w-4" />
@@ -101,7 +101,7 @@ export default function DnDGuide() {
                   </Button>
                   <Button 
                     variant="ghost" 
-                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'dm-basics' ? 'bg-primary/10 font-medium text-primary' : ''}`}
+                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'dm-basics' ? 'bg-primary/10 font-medium text-primary dark:text-purple-300' : ''}`}
                     onClick={() => setActiveCategory('dm-basics')}
                   >
                     <Users className="mr-2 h-4 w-4" />
@@ -109,7 +109,7 @@ export default function DnDGuide() {
                   </Button>
                   <Button 
                     variant="ghost" 
-                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'faq' ? 'bg-primary/10 font-medium text-primary' : ''}`}
+                    className={`w-full justify-start text-sm h-auto py-2 px-3 font-normal ${activeCategory === 'faq' ? 'bg-primary/10 font-medium text-primary dark:text-purple-300' : ''}`}
                     onClick={() => setActiveCategory('faq')}
                   >
                     <HelpCircle className="mr-2 h-4 w-4" />
@@ -226,27 +226,27 @@ function GettingStartedContent() {
           
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4 my-4">
             <div className="bg-secondary/10 p-3 rounded-lg text-center">
-              <span className="text-xl font-bold text-primary block">d4</span>
+              <span className="text-xl font-bold text-primary dark:text-purple-300 block">d4</span>
               <span className="text-sm">Four-sided die</span>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg text-center">
-              <span className="text-xl font-bold text-primary block">d6</span>
+              <span className="text-xl font-bold text-primary dark:text-purple-300 block">d6</span>
               <span className="text-sm">Six-sided die</span>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg text-center">
-              <span className="text-xl font-bold text-primary block">d8</span>
+              <span className="text-xl font-bold text-primary dark:text-purple-300 block">d8</span>
               <span className="text-sm">Eight-sided die</span>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg text-center">
-              <span className="text-xl font-bold text-primary block">d10</span>
+              <span className="text-xl font-bold text-primary dark:text-purple-300 block">d10</span>
               <span className="text-sm">Ten-sided die</span>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg text-center">
-              <span className="text-xl font-bold text-primary block">d12</span>
+              <span className="text-xl font-bold text-primary dark:text-purple-300 block">d12</span>
               <span className="text-sm">Twelve-sided die</span>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg text-center">
-              <span className="text-xl font-bold text-primary block">d20</span>
+              <span className="text-xl font-bold text-primary dark:text-purple-300 block">d20</span>
               <span className="text-sm">Twenty-sided die</span>
             </div>
           </div>
@@ -296,7 +296,7 @@ function GettingStartedContent() {
           </p>
           
           <div className="bg-primary/5 p-4 rounded-lg mt-4">
-            <h4 className="text-primary font-medium mb-2">Example Play</h4>
+            <h4 className="text-primary dark:text-purple-300 font-medium mb-2">Example Play</h4>
             <p className="italic">
               <strong>DM</strong>: "You find yourselves in a dimly lit tavern. The air is thick with smoke and the murmur of hushed conversations. A hooded figure in the corner seems to be watching your group."
             </p>
@@ -341,7 +341,7 @@ function CharacterCreationContent() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Common Races</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Common Races</h4>
               <ul className="list-disc pl-5 mt-1">
                 <li>Human: Versatile and adaptable</li>
                 <li>Elf: Graceful, magical, and long-lived</li>
@@ -350,7 +350,7 @@ function CharacterCreationContent() {
               </ul>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Uncommon Races</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Uncommon Races</h4>
               <ul className="list-disc pl-5 mt-1">
                 <li>Dragonborn: Dragon-like humanoids with breath weapons</li>
                 <li>Gnome: Small, inventive, and magical</li>
@@ -373,43 +373,43 @@ function CharacterCreationContent() {
             </TabsList>
             <TabsContent value="martial" className="space-y-2">
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Fighter</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Fighter</h4>
                 <p className="text-sm">Masters of combat with unparalleled weapon and armor proficiency. Excellent for beginners.</p>
               </div>
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Barbarian</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Barbarian</h4>
                 <p className="text-sm">Fierce warriors who channel primal rage to enhance their combat abilities.</p>
               </div>
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Rogue</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Rogue</h4>
                 <p className="text-sm">Skilled in stealth, trap-finding, and dealing devastating surprise attacks.</p>
               </div>
             </TabsContent>
             <TabsContent value="magical" className="space-y-2">
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Wizard</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Wizard</h4>
                 <p className="text-sm">Scholarly magic-users with a vast array of spells recorded in their spellbooks.</p>
               </div>
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Sorcerer</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Sorcerer</h4>
                 <p className="text-sm">Innate spellcasters whose magic flows from their bloodline or mysterious origin.</p>
               </div>
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Warlock</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Warlock</h4>
                 <p className="text-sm">Spellcasters who gain power through pacts with powerful otherworldly entities.</p>
               </div>
             </TabsContent>
             <TabsContent value="hybrid" className="space-y-2">
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Paladin</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Paladin</h4>
                 <p className="text-sm">Holy warriors who combine martial prowess with divine magic and healing abilities.</p>
               </div>
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Ranger</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Ranger</h4>
                 <p className="text-sm">Wilderness experts who blend combat skills with nature magic and tracking abilities.</p>
               </div>
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Bard</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Bard</h4>
                 <p className="text-sm">Versatile performers whose music and tales can inspire allies and harm enemies.</p>
               </div>
             </TabsContent>
@@ -422,27 +422,27 @@ function CharacterCreationContent() {
           
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4 my-4">
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Strength (STR)</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Strength (STR)</h4>
               <p className="text-sm">Physical power, melee attacks, lifting capacity</p>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Dexterity (DEX)</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Dexterity (DEX)</h4>
               <p className="text-sm">Agility, reflexes, ranged attacks, stealth</p>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Constitution (CON)</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Constitution (CON)</h4>
               <p className="text-sm">Endurance, stamina, hit points, resistance</p>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Intelligence (INT)</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Intelligence (INT)</h4>
               <p className="text-sm">Knowledge, memory, reasoning, wizard spells</p>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Wisdom (WIS)</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Wisdom (WIS)</h4>
               <p className="text-sm">Perception, intuition, insight, cleric spells</p>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Charisma (CHA)</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Charisma (CHA)</h4>
               <p className="text-sm">Force of personality, leadership, bard spells</p>
             </div>
           </div>
@@ -516,7 +516,7 @@ function CharacterCreationContent() {
           </ul>
           
           <div className="bg-primary/5 p-4 rounded-lg mt-4">
-            <h4 className="text-primary font-medium mb-2">Example Character Concept</h4>
+            <h4 className="text-primary dark:text-purple-300 font-medium mb-2">Example Character Concept</h4>
             <p>
               <strong>Thorne Ironfist</strong> is a Hill Dwarf Fighter who served as a town guard before dedicating his life to adventuring. After his town was ransacked by orcs, he swore an oath to protect the innocent and bring justice to evildoers. He's gruff but fair-minded, values honesty above all else, and has a secret fondness for exotic teas collected during his travels.
             </p>
@@ -550,7 +550,7 @@ function CoreRulesContent() {
           </p>
           
           <div className="bg-secondary/10 p-4 rounded-lg my-4">
-            <h4 className="font-medium text-primary mb-2">The Basic Roll</h4>
+            <h4 className="font-medium text-primary dark:text-purple-300 mb-2">The Basic Roll</h4>
             <p className="text-sm">d20 + ability modifier + proficiency bonus (if applicable) ≥ DC = success</p>
           </div>
           
@@ -561,7 +561,7 @@ function CoreRulesContent() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <div>
-              <h4 className="font-medium text-primary mb-2">Common Strength Checks</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300 mb-2">Common Strength Checks</h4>
               <ul className="list-disc pl-5">
                 <li>Breaking down doors</li>
                 <li>Lifting heavy objects</li>
@@ -570,7 +570,7 @@ function CoreRulesContent() {
               </ul>
             </div>
             <div>
-              <h4 className="font-medium text-primary mb-2">Common Dexterity Checks</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300 mb-2">Common Dexterity Checks</h4>
               <ul className="list-disc pl-5">
                 <li>Moving silently (Stealth)</li>
                 <li>Picking locks</li>
@@ -587,7 +587,7 @@ function CoreRulesContent() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <div>
-              <h4 className="font-medium text-primary mb-2">Common Saving Throws</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300 mb-2">Common Saving Throws</h4>
               <ul className="list-disc pl-5">
                 <li>Strength: Resisting physical force</li>
                 <li>Dexterity: Dodging area effects</li>
@@ -598,7 +598,7 @@ function CoreRulesContent() {
               </ul>
             </div>
             <div className="bg-primary/5 p-4 rounded-lg">
-              <h4 className="text-primary font-medium mb-2">Example</h4>
+              <h4 className="text-primary dark:text-purple-300 font-medium mb-2">Example</h4>
               <p className="text-sm">
                 A character walking through a trapped hallway might need to make a Dexterity saving throw to avoid a sudden burst of flame. If the trap has a DC of 15, and the character has a Dexterity modifier of +2 and is proficient in Dexterity saving throws (+3 proficiency bonus), they would need to roll a 10 or higher on the d20 (10 + 2 + 3 = 15) to succeed.
               </p>
@@ -868,7 +868,7 @@ function CombatContent() {
           </ul>
           
           <div className="bg-secondary/10 p-4 rounded-lg my-4">
-            <h4 className="font-medium text-primary mb-2">Common Actions in Combat</h4>
+            <h4 className="font-medium text-primary dark:text-purple-300 mb-2">Common Actions in Combat</h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <p className="font-medium">Attack</p>
@@ -989,7 +989,7 @@ function CombatContent() {
           </p>
           
           <div className="bg-primary/5 p-4 rounded-lg mt-4">
-            <h4 className="text-primary font-medium mb-2">Optional Rule: Massive Damage</h4>
+            <h4 className="text-primary dark:text-purple-300 font-medium mb-2">Optional Rule: Massive Damage</h4>
             <p className="text-sm">
               If you take damage equal to or greater than your max hit points while at 0 hit points, you suffer instant death. For example, if your max HP is 12 and you're at 0 HP, taking 12+ damage kills you outright.
             </p>
@@ -1053,7 +1053,7 @@ function MagicContent() {
           </p>
           
           <div className="bg-primary/5 p-4 rounded-lg mt-4">
-            <h4 className="text-primary font-medium mb-2">Example: Spell Slots for a 5th Level Wizard</h4>
+            <h4 className="text-primary dark:text-purple-300 font-medium mb-2">Example: Spell Slots for a 5th Level Wizard</h4>
             <div className="grid grid-cols-5 gap-2">
               <div className="text-center">
                 <p className="font-medium">1st</p>
@@ -1113,7 +1113,7 @@ function MagicContent() {
               </p>
               
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Wizard</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Wizard</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Ability</strong>: Intelligence
                 </p>
@@ -1126,7 +1126,7 @@ function MagicContent() {
               </div>
               
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Cleric</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Cleric</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Ability</strong>: Wisdom
                 </p>
@@ -1139,7 +1139,7 @@ function MagicContent() {
               </div>
               
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Druid</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Druid</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Ability</strong>: Wisdom
                 </p>
@@ -1152,7 +1152,7 @@ function MagicContent() {
               </div>
               
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Bard</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Bard</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Ability</strong>: Charisma
                 </p>
@@ -1165,7 +1165,7 @@ function MagicContent() {
               </div>
               
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Sorcerer</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Sorcerer</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Ability</strong>: Charisma
                 </p>
@@ -1184,7 +1184,7 @@ function MagicContent() {
               </p>
               
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Paladin</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Paladin</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Ability</strong>: Charisma
                 </p>
@@ -1197,7 +1197,7 @@ function MagicContent() {
               </div>
               
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Ranger</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Ranger</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Ability</strong>: Wisdom
                 </p>
@@ -1216,7 +1216,7 @@ function MagicContent() {
               </p>
               
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Eldritch Knight (Fighter)</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Eldritch Knight (Fighter)</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Ability</strong>: Intelligence
                 </p>
@@ -1229,7 +1229,7 @@ function MagicContent() {
               </div>
               
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Arcane Trickster (Rogue)</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Arcane Trickster (Rogue)</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Ability</strong>: Intelligence
                 </p>
@@ -1244,7 +1244,7 @@ function MagicContent() {
             
             <TabsContent value="special-casters" className="space-y-4">
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Warlock</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Warlock</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Ability</strong>: Charisma
                 </p>
@@ -1260,7 +1260,7 @@ function MagicContent() {
               </div>
               
               <div className="bg-secondary/10 p-3 rounded-lg">
-                <h4 className="font-medium text-primary">Monk (Way of the Four Elements)</h4>
+                <h4 className="font-medium text-primary dark:text-purple-300">Monk (Way of the Four Elements)</h4>
                 <p className="text-sm mb-1">
                   <strong>Spellcasting Resource</strong>: Ki points instead of spell slots
                 </p>
@@ -1351,7 +1351,7 @@ function EquipmentContent() {
               </div>
               
               <div className="bg-primary/5 p-4 rounded-lg">
-                <h4 className="text-primary font-medium mb-2">Weapon Properties</h4>
+                <h4 className="text-primary dark:text-purple-300 font-medium mb-2">Weapon Properties</h4>
                 <ul className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
                   <li><strong>Finesse</strong>: Use DEX instead of STR for attacks and damage</li>
                   <li><strong>Light</strong>: Suitable for two-weapon fighting</li>
@@ -1414,7 +1414,7 @@ function EquipmentContent() {
               </div>
               
               <div className="bg-primary/5 p-4 rounded-lg">
-                <h4 className="text-primary font-medium mb-2">Range and Properties</h4>
+                <h4 className="text-primary dark:text-purple-300 font-medium mb-2">Range and Properties</h4>
                 <p className="text-sm mb-2">
                   <strong>Range (normal/maximum)</strong>: The first number is the normal range, and the second is the long range. Attacks beyond normal range have disadvantage.
                 </p>
@@ -1526,7 +1526,7 @@ function EquipmentContent() {
           <h3>Essential Adventuring Gear</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <div>
-              <h4 className="font-medium text-primary mb-2">Survival Gear</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300 mb-2">Survival Gear</h4>
               <ul className="list-disc pl-5">
                 <li>Backpack</li>
                 <li>Bedroll</li>
@@ -1539,7 +1539,7 @@ function EquipmentContent() {
               </ul>
             </div>
             <div>
-              <h4 className="font-medium text-primary mb-2">Exploration Tools</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300 mb-2">Exploration Tools</h4>
               <ul className="list-disc pl-5">
                 <li>10-foot pole</li>
                 <li>Crowbar</li>
@@ -1556,7 +1556,7 @@ function EquipmentContent() {
           <h3>Special Equipment</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary mb-2">Class-Specific Items</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300 mb-2">Class-Specific Items</h4>
               <ul className="list-disc pl-5 text-sm">
                 <li><strong>Wizards</strong>: Spellbook, component pouch or arcane focus</li>
                 <li><strong>Clerics</strong>: Holy symbol, prayer book</li>
@@ -1566,7 +1566,7 @@ function EquipmentContent() {
               </ul>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary mb-2">Specialized Tools</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300 mb-2">Specialized Tools</h4>
               <ul className="list-disc pl-5 text-sm">
                 <li><strong>Healer's Kit</strong>: Stabilize dying creatures</li>
                 <li><strong>Alchemist's Supplies</strong>: Create potions and alchemical items</li>
@@ -1613,7 +1613,7 @@ function AdventuringContent() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Travel Pace</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Travel Pace</h4>
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-sm">
                   <thead>
@@ -1648,7 +1648,7 @@ function AdventuringContent() {
               </div>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Terrain Difficulty</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Terrain Difficulty</h4>
               <p className="text-sm mb-2">
                 Different terrains affect travel speed:
               </p>
@@ -1670,7 +1670,7 @@ function AdventuringContent() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Short Rest</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Short Rest</h4>
               <p className="text-sm">
                 A period of downtime, at least 1 hour long, during which a character does nothing more strenuous than eating, drinking, reading, and tending to wounds.
               </p>
@@ -1681,7 +1681,7 @@ function AdventuringContent() {
               </ul>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Long Rest</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Long Rest</h4>
               <p className="text-sm">
                 A period of extended downtime, at least 8 hours long, during which a character sleeps for at least 6 hours and performs no more than 2 hours of light activity.
               </p>
@@ -1731,7 +1731,7 @@ function AdventuringContent() {
           </ul>
           
           <div className="bg-primary/5 p-4 rounded-lg my-4">
-            <h4 className="text-primary font-medium mb-2">Common Trap Elements</h4>
+            <h4 className="text-primary dark:text-purple-300 font-medium mb-2">Common Trap Elements</h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <h5 className="font-medium">Triggers</h5>
@@ -1774,7 +1774,7 @@ function AdventuringContent() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Natural Hazards</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Natural Hazards</h4>
               <ul className="list-disc pl-5 text-sm">
                 <li>Falling (1d6 damage per 10 feet, max 20d6)</li>
                 <li>Suffocation (can hold breath for minutes equal to CON modifier + 1, minimum 30 seconds)</li>
@@ -1784,7 +1784,7 @@ function AdventuringContent() {
               </ul>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Special Terrain</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Special Terrain</h4>
               <ul className="list-disc pl-5 text-sm">
                 <li>Difficult terrain (costs extra movement)</li>
                 <li>Slippery ice (DEX save to avoid falling prone)</li>
@@ -1827,7 +1827,7 @@ function DMBasicsContent() {
           </ul>
           
           <div className="bg-primary/5 p-4 rounded-lg my-4">
-            <h4 className="text-primary font-medium mb-2">DM Philosophy</h4>
+            <h4 className="text-primary dark:text-purple-300 font-medium mb-2">DM Philosophy</h4>
             <p className="text-sm">
               Your goal is not to defeat the players or "win" against them—it's to facilitate an enjoyable, challenging experience where everyone (including you) has fun creating a memorable story together. The best DMs find a balance between challenging their players and letting them succeed in creative and satisfying ways.
             </p>
@@ -1840,7 +1840,7 @@ function DMBasicsContent() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <div>
-              <h4 className="font-medium text-primary">Adventure Prep</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Adventure Prep</h4>
               <ul className="list-disc pl-5 text-sm">
                 <li>Outline key locations, NPCs, and potential encounters</li>
                 <li>Prepare combat encounters (select monsters, set up battlefields)</li>
@@ -1850,7 +1850,7 @@ function DMBasicsContent() {
               </ul>
             </div>
             <div>
-              <h4 className="font-medium text-primary">Session Organization</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Session Organization</h4>
               <ul className="list-disc pl-5 text-sm">
                 <li>Have key rules references handy</li>
                 <li>Prepare monster stat blocks or have the Monster Manual ready</li>
@@ -1889,7 +1889,7 @@ function DMBasicsContent() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 my-4">
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Beginning</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Beginning</h4>
               <ul className="list-disc pl-5 text-sm">
                 <li><strong>Hook</strong>: The initial motivation or call to adventure</li>
                 <li><strong>Setup</strong>: Important context and background information</li>
@@ -1897,7 +1897,7 @@ function DMBasicsContent() {
               </ul>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">Middle</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Middle</h4>
               <ul className="list-disc pl-5 text-sm">
                 <li><strong>Rising Action</strong>: Escalating challenges and revelations</li>
                 <li><strong>Complications</strong>: Unexpected twists or obstacles</li>
@@ -1905,7 +1905,7 @@ function DMBasicsContent() {
               </ul>
             </div>
             <div className="bg-secondary/10 p-3 rounded-lg">
-              <h4 className="font-medium text-primary">End</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">End</h4>
               <ul className="list-disc pl-5 text-sm">
                 <li><strong>Climax</strong>: The ultimate challenge or confrontation</li>
                 <li><strong>Resolution</strong>: Consequences of success or failure</li>
@@ -1920,7 +1920,7 @@ function DMBasicsContent() {
           </p>
           
           <div className="bg-secondary/10 p-4 rounded-lg my-4">
-            <h4 className="font-medium text-primary mb-2">Challenge Rating</h4>
+            <h4 className="font-medium text-primary dark:text-purple-300 mb-2">Challenge Rating</h4>
             <p className="text-sm">
               Challenge Rating (CR) is a general indicator of a monster's difficulty. A monster with a CR equal to a party's level should provide a moderate challenge for a group of four players. However, several factors affect encounter difficulty:
             </p>
@@ -1939,7 +1939,7 @@ function DMBasicsContent() {
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <div>
-              <h4 className="font-medium text-primary">Experience Points</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Experience Points</h4>
               <p className="text-sm">
                 Award XP for:
               </p>
@@ -1951,7 +1951,7 @@ function DMBasicsContent() {
               </ul>
             </div>
             <div>
-              <h4 className="font-medium text-primary">Treasure</h4>
+              <h4 className="font-medium text-primary dark:text-purple-300">Treasure</h4>
               <ul className="list-disc pl-5 text-sm">
                 <li><strong>Currency</strong>: Gold, silver, copper, etc.</li>
                 <li><strong>Valuable Items</strong>: Gems, art objects, rare materials</li>
