@@ -18,7 +18,7 @@
  */
 import { type Beat, type DirectorState, beatForTurn, isDanger, parseDirectorState, pickNextBeat } from "../server/play/director/beats";
 import { applySkirmishPlan, ensureHazardChoice, hazardNumbers, planHazard, planSkirmish, resolveHazard, terrainFor } from "../server/play/director/danger";
-import { dangerTurn, planFor, seededRng } from "../server/play/director/dangerTurn";
+import { isGentleFight, dangerTurn, planFor, seededRng } from "../server/play/director/dangerTurn";
 import { fireFullClock, seedClocks, tickClocks } from "../server/play/clocks";
 import { saveModifier, savingThrowAbility } from "../shared/rules/checks";
 import { ENGAGEMENT_FLAGS, PACING_PROFILES, type Pacing, resolvePacing } from "../shared/engagementFlags";
@@ -207,7 +207,17 @@ console.log("\nEncounter plans");
     if (duo.combatants.some((c) => MONSTERS[c.key].xp >= 50)) duoGoblinOk++;
   }
   check("a climax is not forced easy by gentle", climaxNotEasy === 40, `${climaxNotEasy}/40`);
-  check("with a companion (party of 2), gentle fights can still use CR 1/4 foes", duoGoblinOk > 0, `${duoGoblinOk}/40`);
+  // Who gets gentle fights: tutorial campaigns, first two fights, chapter 1 only.
+  // The Barrow hand-off is a multi-chapter tutorial; the fight counter resets per
+  // chapter, so without the chapter check every chapter would start soft.
+  const fightsAt = (n: number) => ({ fights: { chapter: 1, count: n } });
+  check("/begin tutorial, chapter 1, first fight: gentle", isGentleFight({ isTutorial: true, currentSession: 1 }, fightsAt(0)));
+  check("tutorial, second fight: gentle", isGentleFight({ isTutorial: true, currentSession: 1 }, fightsAt(1)));
+  check("tutorial, third fight: normal", !isGentleFight({ isTutorial: true, currentSession: 1 }, fightsAt(2)));
+  check("Barrow hand-off, chapter 2, first fight: normal", !isGentleFight({ isTutorial: true, currentSession: 2, campaignLength: "quick" }, { fights: { chapter: 2, count: 0 } }));
+  check("non-tutorial campaign: never gentle", !isGentleFight({ isTutorial: false, currentSession: 1 }, fightsAt(0)));
+  check("missing story state counts as no fights yet", isGentleFight({ isTutorial: true }, undefined));
+  check("a party of two player heroes can still meet CR 1/4 foes in gentle fights (companions are not counted in party size)", duoGoblinOk > 0, `${duoGoblinOk}/40`);
 }
 
 console.log("\nHazards and saving throws");

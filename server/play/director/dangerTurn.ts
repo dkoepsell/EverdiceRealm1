@@ -159,3 +159,16 @@ export function parseLocationDanger(v: unknown): "safe" | "uneasy" | "hostile" {
 export function alarmSegmentsFor(pacing: Pacing): 4 | 6 | 8 {
   return PACING_PROFILES[pacing].alarmSegments;
 }
+
+// A first-timer's first two fights are always easy. The point of an early fight is
+// to learn you can win, and how; a "hard" roll there was a likely wipe for a
+// level-1 hero. storyState.fights counts fights in the CURRENT chapter and resets
+// each chapter, so this is limited to chapter 1: /begin's tutorials are one
+// chapter, but the Barrow hand-off ("After the Barrow", isTutorial, "quick") has
+// several, and its later chapters should play at normal difficulty.
+export function isGentleFight(campaign: any, storyState: any): boolean {
+  if (!campaign?.isTutorial) return false;
+  if ((Number(campaign?.currentSession) || 1) > 1) return false;
+  const count = Number(storyState?.fights?.count) || 0;
+  return count < 2;
+}
