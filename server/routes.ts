@@ -32,7 +32,7 @@ import { registerCheckRoutes } from "./play/checks/routes";
 import { trustedRollResult } from "./play/checks/rollToken";
 import { beatForTurn, beatPromptLine, parseDirectorState, pickNextBeat } from "./play/director/beats";
 import { applyTurnMechanics, buildPromptExtras } from "./play/director/turnGuidance";
-import { LOCATION_DANGER_SCHEMA, alarmSegmentsFor, dangerTurn, parseLocationDanger, planFor, rememberFeatures, sceneTextFor, seededRng, settingTextFor } from "./play/director/dangerTurn";
+import { isGentleFight, LOCATION_DANGER_SCHEMA, alarmSegmentsFor, dangerTurn, parseLocationDanger, planFor, rememberFeatures, sceneTextFor, seededRng, settingTextFor } from "./play/director/dangerTurn";
 import { loadFoes } from "./play/director/loadFoes";
 import { traceRollPayload } from "./play/checks/traceRoll";
 import { applySkirmishPlan, ensureHazardChoice, maybeReinforce, terrainFor, terrainForScene } from "./play/director/danger";
@@ -1761,16 +1761,6 @@ function isOnCampaignSocket(campaignId: number, userId: number): boolean {
     if (ws.readyState === WebSocket.OPEN && (ws as any).sessionUserId === userId) return true;
   }
   return false;
-}
-
-// A first-timer's first two fights are always easy (tutorial campaigns are one
-// chapter, and storyState.fights counts fights in the current chapter). The point
-// of an early fight is to learn you can win, and how; a "hard" roll there was a
-// likely wipe for a level-1 hero.
-function isGentleFight(campaign: any, storyState: any): boolean {
-  if (!campaign?.isTutorial) return false;
-  const count = Number(storyState?.fights?.count) || 0;
-  return count < 2;
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
