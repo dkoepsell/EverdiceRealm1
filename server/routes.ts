@@ -8950,6 +8950,11 @@ Return your response as a JSON object with these fields:
         if (!req.body.equippedShield && loadout.shield) companionDefaults.equippedShield = loadout.shield;
         if (!Array.isArray(req.body.equipment) || req.body.equipment.length === 0) companionDefaults.equipment = loadout.equipment;
         if (!req.body.gold) companionDefaults.gold = loadout.gold;
+        // The schema requires these, and /begin's companion picker never sent them,
+        // so every companion chosen there failed with a 400 the client swallowed —
+        // new players silently started alone.
+        if (!req.body.appearance) companionDefaults.appearance = `A seasoned ${String(req.body.occupation || cls).toLowerCase()}, travel-worn and ready.`;
+        if (!req.body.motivation) companionDefaults.motivation = "To see the party through alive, and share in what it finds.";
       }
 
       const npcData = insertNpcSchema.parse({
