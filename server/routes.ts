@@ -1763,6 +1763,16 @@ function isOnCampaignSocket(campaignId: number, userId: number): boolean {
   return false;
 }
 
+// A first-timer's first two fights are always easy (tutorial campaigns are one
+// chapter, and storyState.fights counts fights in the current chapter). The point
+// of an early fight is to learn you can win, and how; a "hard" roll there was a
+// likely wipe for a level-1 hero.
+function isGentleFight(campaign: any, storyState: any): boolean {
+  if (!campaign?.isTutorial) return false;
+  const count = Number(storyState?.fights?.count) || 0;
+  return count < 2;
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
@@ -18859,6 +18869,7 @@ Instead, describe environments that MATCH the campaign's actual setting and the 
           settingText: settingTextFor(campaign),
           foes: turnFoes,
           recentFeatures: Array.isArray(sessionStoryState.recentFeatures) ? sessionStoryState.recentFeatures : [],
+          gentle: isGentleFight(campaign, sessionStoryState),
           goneFoes: Array.isArray(sessionStoryState.goneFoes) ? sessionStoryState.goneFoes : [],
           climax: currentChapter >= (campaign.totalChapters || 5),
         },
@@ -19794,7 +19805,7 @@ ${finaleInstructions}
 ${session1ContractPrompt}
 ${scaffoldVerbosity ? rollVerbosityGuidance(scaffoldVerbosity) : ''}
 ${scaffoldRung ? MIRROR_INSTRUCTION : ''}
-${(campaign as any).isTutorial ? "TUTORIAL SANDBOX: This is a teaching scene. Its single lesson is that the player can attempt ANYTHING and the world responds — they are not limited to listed options. Actively invite off-menu, freeform attempts; when the player tries something not on the menu, make it MATTER (reward the creativity with a meaningful, positive-leaning consequence) and briefly acknowledge in-fiction that their own idea shaped the outcome. Keep stakes gentle and forgiving." : ''}
+${(campaign as any).isTutorial ? "TUTORIAL SANDBOX: This is a teaching scene. Its single lesson is that the player can attempt ANYTHING and the world responds — they are not limited to listed options. Actively invite off-menu, freeform attempts; when the player tries something not on the menu, make it MATTER (reward the creativity with a meaningful, positive-leaning consequence) and briefly acknowledge in-fiction that their own idea shaped the outcome. Keep stakes gentle and forgiving. SURVIVAL LESSONS (a first-timer's first adventure; weave these in naturally, never as a lecture): (1) Before the first real danger, give the hero a natural chance to visit a shop, healer or temple and buy Potions of Healing; have someone mention that wise travellers carry two or three. (2) If the party has a companion, let them give short, practical, in-character tactical advice at key moments: suggest a plan before a fight, warn when the hero is badly hurt, remind them they carry potions. (3) When the hero is badly hurt, retreat, hiding, bargaining or surrender must be real, viable options that work: offer one as a choice. Fleeing is a legitimate D&D choice, not a failure. (4) The first fight should be a small, winnable one against weak foes; after it, prompt the hero to rest or heal before pressing on. (5) Death is decided by the rules (death saves), not by you: never add danger beyond what the dice decide, and when the hero falls, lean toward foes who capture, rob or leave them rather than finishing them off. Afterward, show what they could do differently next time." : ''}
 ${sceneHistoryDigest2}
 ${camlStorySpine2}
 ${chapterNudge2}
@@ -22602,6 +22613,7 @@ ${cachedNarrative}
             settingText: settingTextFor(campaign),
             foes: turnFoes,
             recentFeatures: Array.isArray((mergedStoryState as any).recentFeatures) ? (mergedStoryState as any).recentFeatures : [],
+            gentle: isGentleFight(campaign, (mergedStoryState as any)),
             climax: currentChapter >= (campaign.totalChapters || 5),
           }) ?? undefined;
           // A hazard staged this scene waits one turn for the player's saving throw.
@@ -25645,6 +25657,7 @@ Respond with JSON:
               settingText: settingTextFor(campaign),
               foes: resolveFlags(campaign).dangerPacing ? await loadFoes(campaign as any) : [],
               recentFeatures: Array.isArray(storyState.recentFeatures) ? storyState.recentFeatures : [],
+              gentle: isGentleFight(campaign, storyState),
               climax: (campaign.currentSession || 1) >= (campaign.totalChapters || 5),
             },
           })

@@ -16,7 +16,7 @@ import { PACING_PROFILES, type Pacing } from "@shared/engagementFlags";
 import type { AbilityName } from "@shared/rules/abilities";
 import { type BattlefieldFeature, pickBattlefield } from "@shared/rules/battlefield";
 import { type Foe, FOE_THEMES, foePromptLine, pickFoe } from "./foes";
-import { MONSTERS, THEME_ROSTERS, adjustedXp, buildEncounter, xpThresholds, type MonsterStats } from "@shared/rules/monsters";
+import { MONSTERS, THEME_ROSTERS, adjustedXp, buildEncounter, xpThresholds, type MonsterStats, rosterFor } from "@shared/rules/monsters";
 
 type Rng = () => number;
 
@@ -144,6 +144,8 @@ export function planSkirmish(opts: {
   /** Names of enemies already out of the story: a new foe with the same title is plainly someone new. */
   avoidNames?: readonly string[];
   climax?: boolean;
+  /** A first-timer's first fight(s): always easy, so the lesson is "you can win", not a wipe. */
+  gentle?: boolean;
   rng?: Rng;
 }): SkirmishPlan {
   const rng = opts.rng ?? Math.random;
@@ -157,8 +159,25 @@ export function planSkirmish(opts: {
   const pool = fitting.length ? fitting : ["bandit"];
   // Favour the first (most fitting) themes, but keep some surprise.
   const theme = foeTheme ?? (rng() < 0.6 ? pool[0] : pool[Math.floor(rng() * pool.length)]);
-  const difficulty = pickDifficulty(opts.pacing, rng, !!opts.climax);
-  const built = buildEncounter(theme, level, difficulty, rng, partySize);
+  const difficulty = opts.gentle && !opts.climax ? "easy" : pickDifficulty(opts.pacing, rng, !!opts.climax);
+  let built = buildEncounter(theme, level, difficulty, rng, partySize);
+  // "Easy" still meant one CR 1/4 goblin or wolf for a lone level-1 hero, which by the
+  // DMG's own math is a HARD fight for one character (75 adjusted XP vs a 75 hard
+  // threshold). A gentle fight must fit the real easy-to-medium budget: if it doesn't,
+  // use the weakest foe of the same theme so the setting still fits.
+  if (opts.gentle && !opts.climax) {
+    const cap = xpThresholds(level, partySize).medium;
+    if (adjustedXp(built.monsters, partySize) > cap) {
+      // Same theme if anything in it fits; else a foe that belongs almost anywhere
+      // (goblin, wolf and beast rosters start at CR 1/4, too much for one hero alone).
+      const fits = (m: MonsterStats | undefined): m is MonsterStats => !!m && adjustedXp([m], partySize) <= cap;
+      const weakest = [...rosterFor(theme)].sort((a, b) => a.xp - b.xp).find(fits)
+        ?? ["giant_rat", "bandit", "kobold"].map((k) => MONSTERS[k]).find(fits);
+      if (weakest) {
+        built = { ...built, monsters: [weakest], note: `A lone ${weakest.name.toLowerCase()}: a first fight you can win.` };
+      }
+    }
+  }
   const counts: Record<string, number> = {};
   for (const m of built.monsters) counts[m.key] = (counts[m.key] ?? 0) + 1;
   const seen: Record<string, number> = {};
