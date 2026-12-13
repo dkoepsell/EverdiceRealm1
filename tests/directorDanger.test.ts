@@ -187,6 +187,27 @@ console.log("\nEncounter plans");
   const a = planFor("skirmish", { campaignId: 7, chapter: 2, sceneIndex: 4, level: 2, partySize: 1, pacing: "balanced", locationText: "cave" });
   const b = planFor("skirmish", { campaignId: 7, chapter: 2, sceneIndex: 4, level: 2, partySize: 1, pacing: "balanced", locationText: "cave" });
   check("plans are seeded (both prompts see the same fight)", JSON.stringify(a) === JSON.stringify(b));
+  // A first-timer's first fights (tutorial, gentle) are always easy, even on "balanced"
+  // pacing, which otherwise rolls "hard" a quarter of the time.
+  let gentleHard = 0, gentleOverEasy = 0, normalHard = 0;
+  for (let i = 0; i < 200; i++) {
+    const loc = ["forest", "crypt", "cave", "town"][i % 4];
+    const g = planSkirmish({ level: 1, pacing: "balanced", locationText: loc, gentle: true, rng: seededRng(`gentle:${i}`) });
+    if (g.difficulty !== "easy") gentleHard++;
+    if (adjustedXp(g.combatants.map((c) => MONSTERS[c.key]), 1) > xpThresholds(1, 1).medium) gentleOverEasy++;
+    if (planSkirmish({ level: 1, pacing: "balanced", locationText: loc, rng: seededRng(`gentle:${i}`) }).difficulty === "hard") normalHard++;
+  }
+  check("gentle fights are always 'easy'", gentleHard === 0, `${gentleHard} of 200 were not`);
+  check("gentle fights stay under the medium XP budget for a level-1 hero", gentleOverEasy === 0, `${gentleOverEasy} of 200 exceeded it`);
+  check("without gentle, balanced pacing does roll hard fights (the risk being removed)", normalHard > 0, `${normalHard} of 200`);
+  let climaxNotEasy = 0, duoGoblinOk = 0;
+  for (let i = 0; i < 40; i++) {
+    if (planSkirmish({ level: 1, pacing: "balanced", locationText: "crypt", gentle: true, climax: true, rng: seededRng(`c:${i}`) }).difficulty !== "easy") climaxNotEasy++;
+    const duo = planSkirmish({ level: 1, partySize: 2, pacing: "balanced", locationText: "forest", gentle: true, rng: seededRng(`d:${i}`) });
+    if (duo.combatants.some((c) => MONSTERS[c.key].xp >= 50)) duoGoblinOk++;
+  }
+  check("a climax is not forced easy by gentle", climaxNotEasy === 40, `${climaxNotEasy}/40`);
+  check("with a companion (party of 2), gentle fights can still use CR 1/4 foes", duoGoblinOk > 0, `${duoGoblinOk}/40`);
 }
 
 console.log("\nHazards and saving throws");

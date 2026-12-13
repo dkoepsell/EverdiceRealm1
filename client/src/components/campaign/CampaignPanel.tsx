@@ -1,5 +1,6 @@
 import { useTurnChime } from "@/hooks/use-turn-chime";
 import { isDungeonPlace } from "@shared/dungeonMapPick";
+import { SurvivalCoach } from "@/components/play/SurvivalCoach";
 import { HealthStrip } from "@/components/play/HealthStrip";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { LevelUpButton } from "@/components/character/LevelUpDialog";
@@ -4488,6 +4489,15 @@ function CampaignPanel({ campaign }: CampaignPanelProps) {
                             )}
                             
                             {engagementFlags.ledger && <div className="xl:hidden"><HereNow campaignId={campaign.id} /></div>}
+                            {activeCharacter && (
+                              <SurvivalCoach
+                                character={activeCharacter as any}
+                                campaignId={campaign.id}
+                                inCombat={!!parsedStoryState?.inCombat}
+                                fightsSoFar={Number((parsedStoryState as any)?.fights?.count) || 0}
+                                companionName={(campaignNpcs.find((n: any) => n?.role === "companion" || n?.npc?.isCompanion)?.npc?.name) ?? null}
+                              />
+                            )}
                             {!parsedStoryState?.inCombat && activeCharacter && !isAdvancingStory && (
                               <HealthStrip character={activeCharacter as any} campaignId={campaign.id} />
                             )}

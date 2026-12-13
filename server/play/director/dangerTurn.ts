@@ -70,6 +70,8 @@ export interface PlanContext {
   /** Enemies already out of the story (surrendered, fled, killed): new foes never reuse their names. */
   goneFoes?: readonly string[];
   climax?: boolean;
+  /** Tutorial campaign, before its first two fights: plan easy encounters. */
+  gentle?: boolean;
 }
 
 /** Plan the threat for a dealt danger beat. Seeded, so replaying the same turn plans the same thing. */
@@ -78,7 +80,7 @@ export function planFor(beat: Beat, ctx: PlanContext, salt = ""): SkirmishPlan |
   if (beat === "skirmish") {
     return planSkirmish({
       level: ctx.level, partySize: ctx.partySize, pacing: ctx.pacing, locationText: ctx.locationText,
-      sceneTexts: [ctx.sceneText, ctx.settingText], foes: ctx.foes, avoidFeatures: ctx.recentFeatures, avoidNames: ctx.goneFoes, climax: ctx.climax, rng,
+      sceneTexts: [ctx.sceneText, ctx.settingText], foes: ctx.foes, avoidFeatures: ctx.recentFeatures, avoidNames: ctx.goneFoes, climax: ctx.climax, gentle: ctx.gentle, rng,
     });
   }
   if (beat === "hazard") {
