@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -75,6 +75,16 @@ interface CompanionOption {
   blurb: string;
   icon: JSX.Element;
 }
+// A new solo hero at level 1 is one bad roll from 0 HP. A companion is the
+// biggest single survival boost, so one is chosen by default, picked to cover
+// the hero's weak spot. "Adventure alone" is still one click away.
+const RECOMMENDED_COMPANION: Record<string, { id: string; why: string }> = {
+  warrior: { id: "healer", why: "You'll take the hits up front; Sister Maeve heals you when the fight turns." },
+  trickster: { id: "protector", why: "Grimjaw holds the line so you can slip in and strike." },
+  mage: { id: "protector", why: "Wizards fall fast in melee; Grimjaw keeps enemies off you." },
+  healer: { id: "protector", why: "You keep everyone standing; Grimjaw keeps the danger busy." },
+};
+
 const COMPANION_OPTIONS: CompanionOption[] = [
   {
     id: "protector",
@@ -133,7 +143,15 @@ export default function BeginPage() {
   );
   const [heroName, setHeroName] = useState("");
   const [tone, setTone] = useState<Tone | null>(null);
-  const [companion, setCompanion] = useState<CompanionOption | null>(null);
+  const [companion, setCompanionState] = useState<CompanionOption | null>(null);
+  // Once the player picks a companion (or "alone") themselves, stop defaulting.
+  const [companionChosen, setCompanionChosen] = useState(false);
+  const setCompanion = (c: CompanionOption) => { setCompanionChosen(true); setCompanionState(c); };
+  const recommended = archetype ? RECOMMENDED_COMPANION[archetype.id] : undefined;
+  useEffect(() => {
+    if (companionChosen || !recommended) return;
+    setCompanionState(COMPANION_OPTIONS.find((c) => c.id === recommended.id) ?? null);
+  }, [recommended?.id, companionChosen]);
 
   const experienced = intent === "experienced_solo";
 
@@ -386,6 +404,9 @@ export default function BeginPage() {
         {/* Step: ally — optional companion pick; the contextual clue that companions exist */}
         {step === "ally" && (
           <>
+            <p className="text-sm text-white/60 mb-3" data-testid="companion-advice">
+              New heroes are fragile: a single goblin can drop you in two hits. A companion fights beside you, can help you up when you fall, and gives advice.
+            </p>
             <div className="grid grid-cols-1 gap-3">
               {COMPANION_OPTIONS.map((c) => (
                 <button
@@ -403,8 +424,14 @@ export default function BeginPage() {
                     <span className="font-semibold block">
                       {c.name}
                       {c.role && <span className="ml-2 text-xs uppercase tracking-wider text-amber-400/70">{c.role}</span>}
+                      {recommended?.id === c.id && (
+                        <span className="ml-2 text-xs font-semibold text-emerald-400" data-testid="companion-recommended">Recommended</span>
+                      )}
                     </span>
                     <span className="text-sm text-white/60 mt-1 block">{c.blurb}</span>
+                    {recommended?.id === c.id && (
+                      <span className="text-xs text-emerald-300/80 mt-1 block">{recommended.why}</span>
+                    )}
                   </span>
                 </button>
               ))}
