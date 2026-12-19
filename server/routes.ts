@@ -380,6 +380,18 @@ NARRATIVE-CHOICE ALIGNMENT (CRITICAL):
 
 const WAYPOINT_TRAVEL_PATTERNS = /\b(walk|continue|head\s+(north|south|east|west|forward|back|onward)|travel|proceed|move\s+(on|forward|ahead|along)|go\s+(to|forward|north|south|east|west|ahead|on)|keep\s+(going|walking|moving)|press\s+(on|forward|ahead)|march|trek|follow\s+the\s+(path|road|trail|river)|take\s+the\s+(path|road|trail)|carry\s+on|advance|wander|stroll|ride\s+(on|forward|ahead)|set\s+off|set\s+out|leave|depart|make\s+(my|our)\s+way)\b/i;
 
+/** How many exploration hexes one story move covers: the AI's movement.distance if it
+ *  gave one ("near" 1, "far" 2, "journey" 3), else a guess from the wording. */
+function hexStepsForMovement(distance: unknown, text: string): number {
+  const d = String(distance ?? "").toLowerCase().trim();
+  if (d === "journey") return 3;
+  if (d === "far") return 2;
+  if (d === "near") return 1;
+  const t = text.toLowerCase();
+  if (/\b(days?|journey|overland|cross(es|ing)? the|leagues?|miles|ride|rides|riding|trek|march|set (off|out)|depart|leave town|the road)\b/.test(t)) return 2;
+  return 1;
+}
+
 function isWaypointTravel(action: string): boolean {
   if (!action) return false;
   const lower = action.toLowerCase().trim();
@@ -20044,6 +20056,7 @@ PARTY MOVEMENT TRACKING (CRITICAL — the exploration map depends on this):
 - Whenever the party PHYSICALLY CHANGES LOCATION — enters a new room/area, travels to a new place, crosses into a new region, descends/climbs, is teleported, or "arrives" somewhere new — you MUST set movement.occurred = true, set movement.destination to the new place's NAME, and update storyState.location to that same name.
 - Provide movement.direction as a compass heading when the fiction implies one; otherwise leave it null (occurred can still be true).
 - If the party STAYS PUT — searching, talking, inspecting, fighting in place, resting, or making a decision without travelling — set movement.occurred = false and keep storyState.location unchanged. Do NOT report movement for non-travel actions.
+- When the player CHOOSES to go somewhere (follow the trail, head for the outpost, leave town, descend), let the party GET THERE this turn or within a turn or two: summarise the road in a line or two and open the scene at the new place. Do not stall them at the doorstep, re-describe the same square, or invent delays that keep them in place. Over a chapter the party should cover real ground — new streets, roads, wilds, sites — not circle one spot.
 - When the party returns to a previously-visited place, set movement.destination to that place's EXACT earlier name so the map snaps them back instead of drawing a new tile.
 
 MAP NARRATIVE INTEGRATION (IMPORTANT):
@@ -20182,7 +20195,8 @@ Respond with JSON:
     "occurred": true/false,
     "direction": "north/south/east/west/northeast/northwest/southeast/southwest/null (the compass heading of the move, or null if the party relocated without a clear direction)",
     "destination": "The NAME of the place the party moved to (e.g. 'The Ruined Chapel', 'Eastern Chamber', 'Thornwood Village') — MUST match storyState.location. null if they did not relocate.",
-    "description": "Brief description of where the party moved (e.g. 'entered the eastern chamber', 'descended the stairs')"
+    "description": "Brief description of where the party moved (e.g. 'entered the eastern chamber', 'descended the stairs')",
+    "distance": "near | far | journey — near: across a room, street or square; far: to another district, a nearby site, an hour or more; journey: overland, a day or more. null if they did not relocate."
   },
   "dungeonState": {
     "currentRoom": {
@@ -20862,9 +20876,12 @@ ${cachedNarrative}
         console.error("Failed to fetch map for return:", e);
       }
       
-      if (movementOccurred && inDungeonPlace) {
+      // The exploration (hex) map follows the party EVERYWHERE — town, road, wilds. Only the
+      // dungeon-grid step below is limited to dungeon places. (Gating the whole block on
+      // inDungeonPlace froze the hex map for every overland campaign.)
+      if (movementOccurred) {
         console.log(`Processing movement - AI movement: ${hasAIMovement}, Detected movement: ${hasDetectedMovement}, Location changed: ${locationChanged} (${prevLocationName} -> ${newLocationName}), Direction: ${effectiveDirection}`);
-        try {
+        if (inDungeonPlace) try {
           // Get the current dungeon map for this campaign - use flexible location matching
           const allMaps = await storage.getCampaignDungeonMaps(campaignId);
           
@@ -21167,7 +21184,33 @@ ${cachedNarrative}
                 hexDir = hexDir || 'n';
               }
 
-              newCoords = getAdjacentHexCoordinates(currentQ, currentR, hexDir);
+              // How far the move went. A walk across the square is one hex; a day on the road
+              // is several. Always stepping exactly one hex made every journey look like a
+              // shuffle to the next tile, so long travel read as barely moving at all.
+              const hexSteps = hexStepsForMovement(movement?.distance, `${movement?.description || ''} ${choice || ''}`);
+              let stepQ = currentQ, stepR = currentR;
+              for (let i = 0; i < hexSteps; i++) {
+                const next = getAdjacentHexCoordinates(stepQ, stepR, hexDir);
+                // Hexes passed through on the way are travelled: explored, revealed, a trail.
+                if (i < hexSteps - 1) {
+                  const passed = await storage.getExplorationHex(campaignId, next.q, next.r);
+                  if (!passed) {
+                    await storage.createExplorationHex({
+                      campaignId, q: next.q, r: next.r,
+                      terrainType: "Trail",
+                      locationName: "On the Road",
+                      locationDescription: (movement?.description || "Ground covered on the way").slice(0, 500),
+                      isExplored: true, isRevealed: true,
+                      exploredAt: new Date().toISOString(),
+                      connectedDirections: [],
+                    } as any);
+                  } else if (!passed.isExplored) {
+                    await storage.updateExplorationHex(passed.id, { isExplored: true, isRevealed: true, exploredAt: new Date().toISOString() });
+                  }
+                }
+                stepQ = next.q; stepR = next.r;
+              }
+              newCoords = { q: stepQ, r: stepR };
             }
             
             // Mark current hex (the one we're leaving) as explored
