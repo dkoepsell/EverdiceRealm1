@@ -16,6 +16,7 @@ import { PACING_PROFILES, type Pacing } from "@shared/engagementFlags";
 import type { AbilityName } from "@shared/rules/abilities";
 import { type BattlefieldFeature, pickBattlefield } from "@shared/rules/battlefield";
 import { type Foe, FOE_THEMES, foePromptLine, pickFoe } from "./foes";
+import { HAZARDS } from "./hazards";
 import { MONSTERS, THEME_ROSTERS, adjustedXp, buildEncounter, xpThresholds, type MonsterStats, rosterFor } from "@shared/rules/monsters";
 
 type Rng = () => number;
@@ -130,6 +131,32 @@ function themeFits(theme: string, level: number, partySize: number): boolean {
   return adjustedXp([weakest], partySize) <= xpThresholds(level, partySize).hard;
 }
 
+/**
+ * Which roster this fight comes from. Rosters used by recent fights are left out
+ * while anything else fits, and the most fitting one is favoured but no longer
+ * dealt most of the time: "bandit" sits in most terrains' lists, and taking the
+ * first fitting roster 60% of the time made every road, coast and cellar fight
+ * the same bandits and their captain.
+ */
+function pickTheme(terrain: Terrain, level: number, partySize: number, recent: readonly string[], rng: Rng): string {
+  const fitting = TERRAIN_THEMES[terrain].filter((t) => themeFits(t, level, partySize));
+  // Nothing in this terrain fits the party: anything that does, anywhere.
+  const anyFits = fitting.length ? fitting : Object.keys(THEME_ROSTERS).filter((t) => themeFits(t, level, partySize));
+  if (!anyFits.length) return "bandit";
+  const fresh = anyFits.filter((t) => !recent.includes(t));
+  // All of them used lately: the one used longest ago.
+  if (!fresh.length) return anyFits.reduce((a, b) => (recent.lastIndexOf(a) <= recent.lastIndexOf(b) ? a : b));
+  const pool = fresh;
+  // Earlier in the terrain's list = more fitting: weights n, n-1, ... 1.
+  const weights = pool.map((_, i) => pool.length - i);
+  let r = rng() * weights.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < pool.length; i++) {
+    r -= weights[i];
+    if (r < 0) return pool[i];
+  }
+  return pool[pool.length - 1];
+}
+
 export function planSkirmish(opts: {
   level: number;
   partySize?: number;
@@ -143,6 +170,8 @@ export function planSkirmish(opts: {
   avoidFeatures?: readonly string[];
   /** Names of enemies already out of the story: a new foe with the same title is plainly someone new. */
   avoidNames?: readonly string[];
+  /** Rosters used by recent fights (most recent last): the next fight is someone else. */
+  avoidThemes?: readonly string[];
   climax?: boolean;
   /** A first-timer's first fight(s): always easy, so the lesson is "you can win", not a wipe. */
   gentle?: boolean;
@@ -152,13 +181,14 @@ export function planSkirmish(opts: {
   const level = Math.max(1, Math.floor(opts.level || 1));
   const partySize = Math.max(1, Math.floor(opts.partySize || 1));
   const terrain = terrainForScene(opts.locationText, ...(opts.sceneTexts ?? []));
-  // The story's own people come for the party most of the time, when it has any.
+  const recent = opts.avoidThemes ?? [];
+  // The story's own people come for the party most of the time, when it has any,
+  // but not the same crew as the last fight again (a Bandit Captain every fight
+  // was the commonest complaint): then the place's own dangers have a turn.
   const foe = pickFoe(opts.foes ?? [], terrain, rng);
-  const foeTheme = foe && themeFits(FOE_THEMES[foe.kind], level, partySize) ? FOE_THEMES[foe.kind] : null;
-  const fitting = TERRAIN_THEMES[terrain].filter((t) => themeFits(t, level, partySize));
-  const pool = fitting.length ? fitting : ["bandit"];
-  // Favour the first (most fitting) themes, but keep some surprise.
-  const theme = foeTheme ?? (rng() < 0.6 ? pool[0] : pool[Math.floor(rng() * pool.length)]);
+  const foeThemeRaw = foe && themeFits(FOE_THEMES[foe.kind], level, partySize) ? FOE_THEMES[foe.kind] : null;
+  const foeTheme = foeThemeRaw && recent[recent.length - 1] !== foeThemeRaw ? foeThemeRaw : null;
+  const theme = foeTheme ?? pickTheme(terrain, level, partySize, recent, rng);
   const difficulty = opts.gentle && !opts.climax ? "easy" : pickDifficulty(opts.pacing, rng, !!opts.climax);
   let built = buildEncounter(theme, level, difficulty, rng, partySize);
   // "Easy" still meant one CR 1/4 goblin or wolf for a lone level-1 hero, which by the
@@ -256,39 +286,6 @@ export function skirmishPromptLine(plan: SkirmishPlan): string {
 
 export type Severity = "setback" | "dangerous";
 
-interface HazardDef {
-  id: string;
-  name: string;
-  terrains: Terrain[] | "any";
-  /** Is it a built trap (can be spotted and disarmed) or a natural hazard? */
-  trap: boolean;
-  ability: AbilityName;
-  damageType: string;
-  halfOnSuccess: boolean;
-  /** How it shows itself, for the narrator. */
-  setup: string;
-  /** The face-it-head-on choice offered to the player. */
-  saveChoice: string;
-}
-
-const HAZARDS: HazardDef[] = [
-  { id: "pit", name: "Hidden pit", terrains: ["ruin", "cave", "crypt", "underground"], trap: true, ability: "dexterity", damageType: "bludgeoning", halfOnSuccess: false, setup: "a section of floor gives way over a pit", saveChoice: "Throw yourself clear of the falling floor" },
-  { id: "needle", name: "Poison needle", terrains: ["ruin", "crypt", "town", "underground"], trap: true, ability: "constitution", damageType: "poison", halfOnSuccess: true, setup: "a needle springs from a lock or handle the character is touching", saveChoice: "Grit your teeth and fight off the poison" },
-  { id: "blade", name: "Swinging blade", terrains: ["ruin", "crypt"], trap: true, ability: "dexterity", damageType: "slashing", halfOnSuccess: true, setup: "a pressure plate clicks and a blade scythes out of the wall", saveChoice: "Duck under the swinging blade" },
-  { id: "glyph", name: "Fire glyph", terrains: ["ruin", "crypt"], trap: true, ability: "dexterity", damageType: "fire", halfOnSuccess: true, setup: "a carved rune on the floor flares as someone steps on it", saveChoice: "Dive away from the flaring rune" },
-  { id: "ceiling", name: "Collapsing ceiling", terrains: ["ruin", "cave", "crypt", "underground"], trap: false, ability: "dexterity", damageType: "bludgeoning", halfOnSuccess: true, setup: "the ceiling groans and stone starts to fall", saveChoice: "Sprint out from under the falling stone" },
-  { id: "gas", name: "Poison gas", terrains: ["cave", "crypt", "swamp", "underground"], trap: false, ability: "constitution", damageType: "poison", halfOnSuccess: true, setup: "a pocket of foul gas bursts up around the party", saveChoice: "Hold your breath and push through the gas" },
-  { id: "rockslide", name: "Rockslide", terrains: ["mountain", "road", "cave"], trap: false, ability: "dexterity", damageType: "bludgeoning", halfOnSuccess: true, setup: "rocks break loose from the slope above and come crashing down", saveChoice: "Leap aside as the rocks come down" },
-  { id: "current", name: "Strong current", terrains: ["coast", "swamp", "forest", "road", "underground"], trap: false, ability: "strength", damageType: "bludgeoning", halfOnSuccess: false, setup: "the water crossing is deeper and faster than it looked and it drags at the party", saveChoice: "Fight the current and keep your footing" },
-  { id: "ice", name: "Thin ice", terrains: ["snow"], trap: false, ability: "dexterity", damageType: "cold", halfOnSuccess: false, setup: "the ice cracks underfoot", saveChoice: "Throw your weight flat before the ice gives way" },
-  { id: "quicksand", name: "Sinking mire", terrains: ["swamp", "desert"], trap: false, ability: "strength", damageType: "bludgeoning", halfOnSuccess: false, setup: "the ground turns to sucking mud and the character sinks to the knees", saveChoice: "Haul yourself free of the mire" },
-  { id: "lightning", name: "Lightning storm", terrains: ["mountain", "coast", "desert", "road"], trap: false, ability: "dexterity", damageType: "lightning", halfOnSuccess: true, setup: "a storm breaks overhead and lightning starts hitting the high ground", saveChoice: "Get low and away from the strike" },
-  { id: "fire", name: "Spreading fire", terrains: ["town", "forest"], trap: false, ability: "dexterity", damageType: "fire", halfOnSuccess: true, setup: "fire catches and spreads faster than anyone expected", saveChoice: "Run through the gap before the flames close" },
-  { id: "cart", name: "Runaway cart", terrains: ["town", "road"], trap: false, ability: "dexterity", damageType: "bludgeoning", halfOnSuccess: true, setup: "a heavy cart breaks loose and careers straight at the party", saveChoice: "Throw yourself out of the cart's path" },
-  { id: "balcony", name: "Collapsing balcony", terrains: ["town"], trap: false, ability: "dexterity", damageType: "bludgeoning", halfOnSuccess: true, setup: "old timbers split and a balcony or walkway starts to fall", saveChoice: "Grab for something solid as it falls" },
-  { id: "spores", name: "Choking spores", terrains: ["forest", "cave", "swamp"], trap: false, ability: "constitution", damageType: "poison", halfOnSuccess: true, setup: "disturbed fungus bursts in a cloud of choking spores", saveChoice: "Cover your face and force your way through" },
-  { id: "net", name: "Snare and spikes", terrains: ["forest", "road"], trap: true, ability: "dexterity", damageType: "piercing", halfOnSuccess: true, setup: "a hunter's snare yanks tight and swings the victim toward sharpened stakes", saveChoice: "Twist free before the stakes" },
-];
 
 export interface HazardPlan {
   kind: "hazard";
@@ -317,11 +314,24 @@ export function hazardNumbers(level: number, severity: Severity, rng: Rng = Math
   return { dc, damage: dice };
 }
 
-export function planHazard(opts: { level: number; pacing: Pacing; locationText?: string | null; sceneTexts?: (string | null | undefined)[]; rng?: Rng }): HazardPlan {
+export function planHazard(opts: {
+  level: number;
+  pacing: Pacing;
+  locationText?: string | null;
+  sceneTexts?: (string | null | undefined)[];
+  /** Hazard ids staged recently (most recent last): the next one is something else. */
+  avoidHazards?: readonly string[];
+  rng?: Rng;
+}): HazardPlan {
   const rng = opts.rng ?? Math.random;
   const terrain = terrainForScene(opts.locationText, ...(opts.sceneTexts ?? []));
   const fitting = HAZARDS.filter((h) => h.terrains === "any" || h.terrains.includes(terrain));
-  const pool = fitting.length ? fitting : HAZARDS.filter((h) => !h.trap);
+  const base = fitting.length ? fitting : HAZARDS.filter((h) => !h.trap);
+  // A ceiling that collapses every few scenes stops being a danger and becomes a joke.
+  const recent = opts.avoidHazards ?? [];
+  const fresh = base.filter((h) => !recent.includes(h.id));
+  // All of them used lately: the one used longest ago.
+  const pool = fresh.length ? fresh : [base.reduce((a, b) => (recent.lastIndexOf(a.id) <= recent.lastIndexOf(b.id) ? a : b))];
   const def = pool[Math.floor(rng() * pool.length)];
   const dangerousOdds = opts.pacing === "action" ? 0.6 : opts.pacing === "balanced" ? 0.35 : 0.1;
   const severity: Severity = rng() < dangerousOdds ? "dangerous" : "setback";
