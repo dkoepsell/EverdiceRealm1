@@ -32,7 +32,7 @@ import { registerCheckRoutes } from "./play/checks/routes";
 import { trustedRollResult } from "./play/checks/rollToken";
 import { beatForTurn, beatPromptLine, parseDirectorState, pickNextBeat } from "./play/director/beats";
 import { applyTurnMechanics, buildPromptExtras } from "./play/director/turnGuidance";
-import { isGentleFight, LOCATION_DANGER_SCHEMA, alarmSegmentsFor, dangerTurn, parseLocationDanger, planFor, rememberFeatures, sceneTextFor, seededRng, settingTextFor } from "./play/director/dangerTurn";
+import { isGentleFight, LOCATION_DANGER_SCHEMA, alarmSegmentsFor, dangerTurn, parseLocationDanger, planFor, rememberDanger, rememberFeatures, sceneTextFor, seededRng, settingTextFor } from "./play/director/dangerTurn";
 import { loadFoes } from "./play/director/loadFoes";
 import { traceRollPayload } from "./play/checks/traceRoll";
 import { applySkirmishPlan, ensureHazardChoice, maybeReinforce, terrainFor, terrainForScene } from "./play/director/danger";
@@ -74,6 +74,7 @@ import { reputationOf } from "@shared/ledger";
 import { normalizeNarrativeStyle } from "@shared/campaignOptions";
 import { itemsPromptLine } from "@shared/rules/magicItems";
 import { antiRepeatBlock } from "./play/prompt/history";
+import { sceneRutLineFor } from "./play/prompt/sceneRut";
 import { parseNarrativeForLocations, generateHexMetaFromKeywords, getAllAdjacentCoordinates, getAdjacentHexCoordinates, detectMovementInNarrative, detectAdventureSetting, ENVIRONMENT_KEYWORDS, type HexDirection, type AdventureSetting } from "./narrativeHexParser";
 import { z } from "zod";
 import { getDiscordStatus, sendToChannel, createSessionStartEmbed, createRecapEmbed, createRollEmbed, postCampaignEvent } from "./discord";
@@ -18873,6 +18874,7 @@ Instead, describe environments that MATCH the campaign's actual setting and the 
           settingText: settingTextFor(campaign),
           foes: turnFoes,
           recentFeatures: Array.isArray(sessionStoryState.recentFeatures) ? sessionStoryState.recentFeatures : [],
+          recentDanger: Array.isArray(sessionStoryState.recentDanger) ? sessionStoryState.recentDanger : [],
           gentle: isGentleFight(campaign, sessionStoryState),
           goneFoes: Array.isArray(sessionStoryState.goneFoes) ? sessionStoryState.goneFoes : [],
           climax: currentChapter >= (campaign.totalChapters || 5),
@@ -18948,6 +18950,10 @@ Instead, describe environments that MATCH the campaign's actual setting and the 
         // The mystery moves: what the party knows, new clues each investigation, and no circling.
         promptExtras.context += `\n${mysteryPromptBlock(turnLedger, turnStall)}\n`;
       }
+      // The narrator circling: the same scene told again and again. Close it and move on.
+      const turnRutLine = await sceneRutLineFor(storage, campaignId,
+        [...turnCompanions.map((c) => c.name), ...(turnLedger?.cast ?? []).map((c) => c.name)], !!sessionStoryState.inCombat);
+      if (turnRutLine) promptExtras.context += `\n${turnRutLine}\n`;
       if (Array.isArray(sessionStoryState.lastMorale) && sessionStoryState.lastMorale.length) {
         promptExtras.context += `\nTHE ENEMY BROKE last exchange (decided by the game): ${sessionStoryState.lastMorale.join(' ')} Show it at the start of this scene. They are out of the story unless the party goes after them.\n`;
       }
@@ -22628,6 +22634,8 @@ ${cachedNarrative}
       });
       if (fallenNext) (mergedStoryState as any).fallen = fallenNext;
       else delete (mergedStoryState as any).fallen;
+      // The danger this scene staged (roster or hazard), so the next one is something else.
+      (mergedStoryState as any).recentDanger = rememberDanger(sessionStoryState.recentDanger, turnDanger.plan);
       if (turnFlags.beats) {
         const nextDirector: any = pickNextBeat(directorState, playedBeat as any, {
           clockNearFull: p4.nearFull,
@@ -22648,6 +22656,7 @@ ${cachedNarrative}
             settingText: settingTextFor(campaign),
             foes: turnFoes,
             recentFeatures: Array.isArray((mergedStoryState as any).recentFeatures) ? (mergedStoryState as any).recentFeatures : [],
+            recentDanger: (mergedStoryState as any).recentDanger,
             gentle: isGentleFight(campaign, (mergedStoryState as any)),
             climax: currentChapter >= (campaign.totalChapters || 5),
           }) ?? undefined;
@@ -25692,6 +25701,7 @@ Respond with JSON:
               settingText: settingTextFor(campaign),
               foes: resolveFlags(campaign).dangerPacing ? await loadFoes(campaign as any) : [],
               recentFeatures: Array.isArray(storyState.recentFeatures) ? storyState.recentFeatures : [],
+              recentDanger: Array.isArray(storyState.recentDanger) ? storyState.recentDanger : [],
               gentle: isGentleFight(campaign, storyState),
               climax: (campaign.currentSession || 1) >= (campaign.totalChapters || 5),
             },
@@ -25730,6 +25740,8 @@ Respond with JSON:
             return [ledgerStreamLine(lg, selectCallbacks(lg, { location: storyState.location ?? currentLocation })), mysteryStreamLine(lg, stall)].filter(Boolean).join('\n');
           })()
         : '';
+      // Same scene-rut check the structured pass makes, so both tell the same story.
+      const streamRutLine = await sceneRutLineFor(storage, campaignId, streamCompanions.map((c) => c.name), !!storyState.inCombat);
       const inCombat = storyState.inCombat || false;
       // Must match the bookkeeping call's decision, which reads getCurrentSession().
       const streamHookState = ((await storage.getCurrentSession(campaignId))?.storyState as any) ?? storyState;
@@ -25866,7 +25878,7 @@ Current Story State: ${JSON.stringify({
 })}
 
 The player chose: "${choice || "Continue the adventure"}"
-${describeRollForNarrator(rollResult, streamActor?.name)}${streamCastLine}${streamEndingLine ? `\n${streamEndingLine}\n` : ''}\n${streamTableLine}\n${intent === 'attack' && !rollResult ? attackIntentDirective() : ''}${streamBeat ? `\n${beatPromptLine(streamDanger?.beat ?? streamBeat)} (Write only the prose; the choices are written separately.)\n` : ''}${streamLedgerLine ? `\n${streamLedgerLine}\n` : ''}${storyState.chapterPlan && storyState.chapterPlan.chapter === (campaign.currentSession || 1) ? `\n${chapterStreamLine(storyState.chapterPlan)}\n` : ''}${!inCombat && intent !== 'attack' && (streamFoughtAlready || (Array.isArray(storyState.director?.chapterBeats) ? storyState.director.chapterBeats : []).some((b: string) => b === 'combat' || b === 'skirmish')) && !(streamDanger?.beat === 'skirmish') ? `\nThis chapter has already had its fight: no new battle starts in this scene unless the player attacks. Danger comes as pressure, a chase, a hazard or a hard choice.\n` : ''}${streamP4Line.trim() ? `\n${streamP4Line}\n` : ''}${streamDanger?.promptLine ? `\n${streamDanger.promptLine}\n` : ''}${streamPartyLine ? `\n${streamPartyLine}\n` : ''}${streamCharLine ? `\n${streamCharLine}\n` : ''}${streamQuestHook ? `\n${streamQuestHook}\n` : ''}
+${describeRollForNarrator(rollResult, streamActor?.name)}${streamCastLine}${streamEndingLine ? `\n${streamEndingLine}\n` : ''}\n${streamTableLine}\n${intent === 'attack' && !rollResult ? attackIntentDirective() : ''}${streamBeat ? `\n${beatPromptLine(streamDanger?.beat ?? streamBeat)} (Write only the prose; the choices are written separately.)\n` : ''}${streamLedgerLine ? `\n${streamLedgerLine}\n` : ''}${streamRutLine ? `\n${streamRutLine}\n` : ''}${storyState.chapterPlan && storyState.chapterPlan.chapter === (campaign.currentSession || 1) ? `\n${chapterStreamLine(storyState.chapterPlan)}\n` : ''}${!inCombat && intent !== 'attack' && (streamFoughtAlready || (Array.isArray(storyState.director?.chapterBeats) ? storyState.director.chapterBeats : []).some((b: string) => b === 'combat' || b === 'skirmish')) && !(streamDanger?.beat === 'skirmish') ? `\nThis chapter has already had its fight: no new battle starts in this scene unless the player attacks. Danger comes as pressure, a chase, a hazard or a hard choice.\n` : ''}${streamP4Line.trim() ? `\n${streamP4Line}\n` : ''}${streamDanger?.promptLine ? `\n${streamDanger.promptLine}\n` : ''}${streamPartyLine ? `\n${streamPartyLine}\n` : ''}${streamCharLine ? `\n${streamCharLine}\n` : ''}${streamQuestHook ? `\n${streamQuestHook}\n` : ''}
 ${resolveFlags(campaign).promptDiet ? `${antiRepeatBlock(recentTitles, recentLocations, { ledger: resolveFlags(campaign).ledger })}
 ` : `ANTI-REPETITION — DO NOT reuse these:
 - Recent titles: ${recentTitles.map(t => `"${t}"`).join(', ')}

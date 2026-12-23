@@ -67,6 +67,8 @@ export interface PlanContext {
   foes?: readonly Foe[];
   /** Battlefield feature ids from recent fights. */
   recentFeatures?: readonly string[];
+  /** Recent dangers, "theme:bandit" / "hazard:ceiling" (rememberDanger), so the next one is different. */
+  recentDanger?: readonly string[];
   /** Enemies already out of the story (surrendered, fled, killed): new foes never reuse their names. */
   goneFoes?: readonly string[];
   climax?: boolean;
@@ -77,16 +79,30 @@ export interface PlanContext {
 /** Plan the threat for a dealt danger beat. Seeded, so replaying the same turn plans the same thing. */
 export function planFor(beat: Beat, ctx: PlanContext, salt = ""): SkirmishPlan | HazardPlan | null {
   const rng = seededRng(`${ctx.campaignId}:${ctx.chapter}:${ctx.sceneIndex}:${beat}:${salt}`);
+  const recent = ctx.recentDanger ?? [];
+  const tagged = (prefix: string) => recent.filter((r) => r.startsWith(prefix)).map((r) => r.slice(prefix.length));
   if (beat === "skirmish") {
     return planSkirmish({
       level: ctx.level, partySize: ctx.partySize, pacing: ctx.pacing, locationText: ctx.locationText,
-      sceneTexts: [ctx.sceneText, ctx.settingText], foes: ctx.foes, avoidFeatures: ctx.recentFeatures, avoidNames: ctx.goneFoes, climax: ctx.climax, gentle: ctx.gentle, rng,
+      sceneTexts: [ctx.sceneText, ctx.settingText], foes: ctx.foes, avoidFeatures: ctx.recentFeatures, avoidNames: ctx.goneFoes,
+      avoidThemes: tagged("theme:"), climax: ctx.climax, gentle: ctx.gentle, rng,
     });
   }
   if (beat === "hazard") {
-    return planHazard({ level: ctx.level, pacing: ctx.pacing, locationText: ctx.locationText, sceneTexts: [ctx.sceneText, ctx.settingText], rng });
+    return planHazard({
+      level: ctx.level, pacing: ctx.pacing, locationText: ctx.locationText, sceneTexts: [ctx.sceneText, ctx.settingText],
+      avoidHazards: tagged("hazard:"), rng,
+    });
   }
   return null;
+}
+
+/** Remember the danger a scene staged (its roster or hazard), keeping the last few. */
+export function rememberDanger(prev: unknown, plan: SkirmishPlan | HazardPlan | null | undefined): string[] {
+  const old = Array.isArray(prev) ? prev.map(String) : [];
+  if (!plan) return old.slice(-8);
+  const tag = plan.kind === "skirmish" ? `theme:${plan.theme}` : `hazard:${plan.id}`;
+  return [...old, tag].slice(-8);
 }
 
 export interface DangerTurn {
